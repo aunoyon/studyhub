@@ -39,38 +39,68 @@
 
     <section id="loginView" class="card center-card hidden">
       <h2>Welcome to Study Hub</h2>
-      <p class="muted">Sign in with your Google account to keep your study apps and progress synced.</p>
+      <p class="muted">Sign in with your Google account to save and sync your study notes.</p>
       <button id="signInBtn" class="btn btn-primary" type="button">
         Sign in with Google
       </button>
       <p id="authStatus" class="status-msg"></p>
     </section>
 
-    <section id="homeView" class="card hidden">
-      <h2>You are signed in</h2>
-      <p class="muted">Use your UID below to lock your database so only your account can read or write.</p>
+    <section id="homeView" class="stack hidden">
+      <div class="card">
+        <div class="section-header">
+          <h2>Quick Study Notes</h2>
+          <span id="syncStatus" class="sync-pill">Connecting...</span>
+        </div>
 
-      <div class="info-box">
-        <div class="info-label">Name</div>
-        <div id="userName" class="info-value"></div>
+        <form id="noteForm" class="note-form">
+          <label class="field">
+            <span class="field-label">Title</span>
+            <input id="noteTitle" class="input" type="text" placeholder="e.g., Chapter 1 key points" autocomplete="off">
+          </label>
+
+          <label class="field">
+            <span class="field-label">Note</span>
+            <textarea id="noteText" class="textarea" placeholder="Write a quick study note..."></textarea>
+          </label>
+
+          <div class="form-actions">
+            <button id="saveNoteBtn" class="btn btn-primary" type="submit">Save note</button>
+            <button id="cancelEditBtn" class="btn hidden" type="button">Cancel edit</button>
+          </div>
+        </form>
+
+        <p id="noteStatus" class="status-msg" aria-live="polite"></p>
+        <div id="notesCount" class="note-meta" style="margin-top: 10px;"></div>
+        <div id="notesList" class="notes-list"></div>
       </div>
 
-      <div class="info-box">
-        <div class="info-label">Email</div>
-        <div id="userEmail" class="info-value"></div>
-      </div>
+      <details class="card account-card">
+        <summary class="account-summary">Account</summary>
+        <div class="account-content">
+          <div class="info-box">
+            <div class="info-label">Name</div>
+            <div id="userName" class="info-value"></div>
+          </div>
 
-      <div class="info-box">
-        <div class="info-label">Your UID</div>
-        <div id="userUid" class="uid-text"></div>
-      </div>
+          <div class="info-box">
+            <div class="info-label">Email</div>
+            <div id="userEmail" class="info-value"></div>
+          </div>
 
-      <div class="btn-row">
-        <button id="copyUidBtn" class="btn" type="button">Copy UID</button>
-        <button id="signOutBtn" class="btn btn-danger" type="button">Sign out</button>
-      </div>
+          <div class="info-box">
+            <div class="info-label">Your UID</div>
+            <div id="userUid" class="uid-text"></div>
+          </div>
 
-      <p id="homeStatus" class="status-msg"></p>
+          <div class="btn-row">
+            <button id="copyUidBtn" class="btn" type="button">Copy UID</button>
+            <button id="signOutBtn" class="btn btn-danger" type="button">Sign out</button>
+          </div>
+
+          <p id="homeStatus" class="status-msg"></p>
+        </div>
+      </details>
     </section>
   </main>
 
