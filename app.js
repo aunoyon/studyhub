@@ -1621,7 +1621,13 @@ function boot() {
   onOSStateChange(() => {
     renderAllOS();
   });
+const ALLOWED_UID = "eEbA3QF2DFY4aRmMcWBXyPXQn2j2"; // or check user.email === "your@gmail.com"
 
+if (user && user.uid !== ALLOWED_UID) {
+  setStatus("authStatus", "Private site: This account is not authorized.", "error");
+  signOutUser();
+  return;
+}
   watchAuth((user) => {
     currentUser = user || null;
     $("loadingView")?.classList.add("hidden");
