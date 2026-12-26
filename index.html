@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Study Hub</title>
+  <meta name="theme-color" content="#1a56db">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Study Hub">
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/svg+xml" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon.svg">
   <link rel="stylesheet" href="./style.css">
   <script>
     window.__hubLogs = [];
@@ -25,9 +32,14 @@
 <body>
   <header class="topbar">
     <h1 class="brand">Study Hub</h1>
-    <button id="logBtn" class="btn btn-small" type="button">
-      Log <span id="logBadge" class="badge hidden">0</span>
-    </button>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <button id="installBtn" class="btn btn-primary btn-small hidden" type="button">
+        Install
+      </button>
+      <button id="logBtn" class="btn btn-small" type="button">
+        Log <span id="logBadge" class="badge hidden">0</span>
+      </button>
+    </div>
   </header>
 
   <main class="container">
