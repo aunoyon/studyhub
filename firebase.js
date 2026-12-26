@@ -10,7 +10,16 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
-  CACHE_SIZE_UNLIMITED
+  CACHE_SIZE_UNLIMITED,
+  collection,
+  doc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  query,
+  orderBy,
+  serverTimestamp
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 
@@ -38,3 +47,52 @@ export const db = initializeFirestore(app, {
     cacheSizeBytes: CACHE_SIZE_UNLIMITED
   })
 });
+
+function notesCollection(uid) {
+  return collection(db, "users", uid, "notes");
+}
+
+export function watchNotes(uid, onData, onError) {
+  const q = query(notesCollection(uid), orderBy("createdAtMs", "desc"));
+  return onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snapshot) => {
+      const notes = snapshot.docs.map((item) => ({
+        id: item.id,
+        ...item.data(),
+        pendingSync: item.metadata.hasPendingWrites
+      }));
+      onData(notes, {
+        fromCache: snapshot.metadata.fromCache,
+        hasPendingWrites: snapshot.metadata.hasPendingWrites
+      });
+    },
+    onError
+  );
+}
+
+export function addNote(uid, title, text) {
+  const now = Date.now();
+  return addDoc(notesCollection(uid), {
+    title,
+    text,
+    createdAtMs: now,
+    updatedAtMs: now,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp()
+  });
+}
+
+export function updateNote(uid, noteId, title, text) {
+  return updateDoc(doc(db, "users", uid, "notes", noteId), {
+    title,
+    text,
+    updatedAtMs: Date.now(),
+    updatedAt: serverTimestamp()
+  });
+}
+
+export function deleteNote(uid, noteId) {
+  return deleteDoc(doc(db, "users", uid, "notes", noteId));
+}
