@@ -27,6 +27,9 @@ import {
 
 const $ = (id) => document.getElementById(id);
 
+// Single-user owner lock (only your Google UID can enter the app UI)
+const ALLOWED_UID = "eEbA3QF2DFY4aRmMcWBXyPXQn2j2";
+
 // --- 1. System Log ---
 const logs = Array.isArray(window.__hubLogs) ? window.__hubLogs.slice() : [];
 let unreadErrors = logs.filter((l) => l.isError).length;
@@ -1382,6 +1385,18 @@ function renderOmrGrid() {
   }
 }
 
+function startExamTimer() {
+  clearInterval(examTimerInterval);
+  examTimerInterval = setInterval(() => {
+    if (!activeExam) return;
+    activeExam.remainingSecs -= 1;
+    $("examClock").textContent = formatClock(activeExam.remainingSecs);
+    if (activeExam.remainingSecs <= 0) {
+      finishActiveExam();
+    }
+  }, 1000);
+}
+
 function finishActiveExam() {
   if (!activeExam) return;
   clearInterval(examTimerInterval);
@@ -1391,7 +1406,7 @@ function finishActiveExam() {
   const skipped = activeExam.total - answered;
   const rawCorrect = prompt(`OMR finished! You answered ${answered} of ${activeExam.total} (skipped ${skipped}).\nHow many answers were CORRECT?`, String(answered));
   if (rawCorrect === null) {
-    // Resume or stay open
+    if (activeExam.remainingSecs > 0) startExamTimer();
     return;
   }
   const correct = Math.max(0, Math.min(answered, Number(rawCorrect) || 0));
@@ -1456,15 +1471,7 @@ function initExamUI() {
     $("examResultBox")?.classList.add("hidden");
     renderOmrGrid();
 
-    clearInterval(examTimerInterval);
-    examTimerInterval = setInterval(() => {
-      if (!activeExam) return;
-      activeExam.remainingSecs -= 1;
-      $("examClock").textContent = formatClock(activeExam.remainingSecs);
-      if (activeExam.remainingSecs <= 0) {
-        finishActiveExam();
-      }
-    }, 1000);
+    startExamTimer();
   });
 
   $("examFinishBtn")?.addEventListener("click", finishActiveExam);
@@ -1621,13 +1628,7 @@ function boot() {
   onOSStateChange(() => {
     renderAllOS();
   });
-const ALLOWED_UID = "eEbA3QF2DFY4aRmMcWBXyPXQn2j2"; // or check user.email === "your@gmail.com"
 
-if (user && user.uid !== ALLOWED_UID) {
-  setStatus("authStatus", "Private site: This account is not authorized.", "error");
-  signOutUser();
-  return;
-}
   watchAuth((user) => {
     currentUser = user || null;
     $("loadingView")?.classList.add("hidden");
@@ -1635,6 +1636,20 @@ if (user && user.uid !== ALLOWED_UID) {
     if (stopNotesWatch) {
       stopNotesWatch();
       stopNotesWatch = null;
+    }
+
+    if (currentUser && ALLOWED_UID && currentUser.uid !== ALLOWED_UID) {
+      notesCache = [];
+      stopOSState();
+      $("homeView")?.classList.add("hidden");
+      $("osNav")?.classList.add("hidden");
+      $("loginView")?.classList.remove("hidden");
+      setStatus("authStatus", "Private site: This Google account is not authorized.", "error");
+      addLog("Blocked unauthorized sign-in attempt: " + (currentUser.email || currentUser.uid), null, true);
+      currentUser = null;
+      updateSyncBadge();
+      signOutUser().catch((err) => addLog("Auto sign-out failed", err, true));
+      return;
     }
 
     if (!currentUser) {
@@ -1647,6 +1662,7 @@ if (user && user.uid !== ALLOWED_UID) {
       return;
     }
 
+    setStatus("authStatus", "", "");
     $("loginView")?.classList.add("hidden");
     $("homeView")?.classList.remove("hidden");
     $("osNav")?.classList.remove("hidden");
@@ -1655,6 +1671,13 @@ if (user && user.uid !== ALLOWED_UID) {
     if ($("userUid")) $("userUid").textContent = currentUser.uid;
 
     askToKeepData();
+    setTimeout(() => {
+      const badge = $("storageStatusBadge");
+      if (badge) {
+        const persisted = getStorageStatus();
+        badge.textContent = persisted === true ? "Persistent offline storage" : "Offline cache active";
+      }
+    }, 1500);
     startOSState(currentUser.uid);
 
     stopNotesWatch = watchNotes(
