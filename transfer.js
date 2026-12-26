@@ -1,39 +1,52 @@
-// transfer.js - "Export everything" to one file, and "Import" it
+// transfer.js - Full Vault Export (v2) & Verified Import (supports v1 and v2 backups)
 import { db, doc, setDoc, deleteDoc } from "./firebase.js";
 import { flushAll } from "./progress.js";
+import { flushOS } from "./os-state.js";
 import { loadHtml } from "./store.js";
 import {
-  userCollection, readServer, readApps, readProgress, gzipPieces,
-  kvData, keyId, isPlainObject, needInternet, send, waitSaved
+  userCollection, readServer, readApps, readProgress, readMetaDocs, readNotesServer,
+  gzipPieces, kvData, keyId, isPlainObject, needInternet, send, waitSaved
 } from "./backup-data.js";
 
-// Builds the whole backup text. Any failed read throws: no partial file.
 export async function buildExport(uid) {
   flushAll();
-  const list = await readApps(uid);
+  flushOS();
+  const [list, meta, notes] = await Promise.all([
+    readApps(uid),
+    readMetaDocs(uid),
+    readNotesServer(uid)
+  ]);
   const progress = await readProgress(uid, list);
-  const meta = await readServer(userCollection(uid, "meta"));
-  const saved = meta.docs.find((item) => item.id === "settings");
 
   const apps = [];
   for (const item of list) {
     apps.push({
       id: item.id,
       name: item.name,
-      category: item.category,
-      pinned: item.pinned,
-      order: item.order,
-      deleted: item.deleted,
+      category: item.category || "",
+      folderId: item.folderId || "",
+      pinned: Boolean(item.pinned),
+      order: typeof item.order === "number" ? item.order : 0,
+      deleted: Boolean(item.deleted),
       html: await loadHtml(uid, item.id)
     });
   }
-  const text = JSON.stringify({
-    studyhubExport: 1,
+
+  const payload = {
+    studyhubExport: 2,
+    exportedAt: new Date().toISOString(),
     apps,
     progress,
-    settings: saved ? saved.data() : {}
-  });
-  return { text, count: apps.length };
+    settings: meta.settings || {},
+    meta,
+    notes
+  };
+  localStorage.setItem("studyhub_last_export_ms", String(Date.now()));
+  return {
+    text: JSON.stringify(payload, null, 2),
+    count: apps.length,
+    notesCount: notes.length
+  };
 }
 
 function goodId(id) {
@@ -41,16 +54,17 @@ function goodId(id) {
     id !== "." && id !== ".." && !/^__.*__$/.test(id);
 }
 
-// Checks the whole file before anything is written.
 export function parseBackup(text) {
-  const wrong = new Error("This is not a good Study Hub backup file.");
+  const wrong = new Error("This is not a valid StudyHub backup file.");
   let data;
   try {
     data = JSON.parse(text);
   } catch {
     throw wrong;
   }
-  if (!isPlainObject(data) || data.studyhubExport !== 1) throw wrong;
+  if (!isPlainObject(data) || (data.studyhubExport !== 1 && data.studyhubExport !== 2)) {
+    throw wrong;
+  }
   if (!Array.isArray(data.apps) || !isPlainObject(data.progress)) throw wrong;
   if (!isPlainObject(data.settings)) throw wrong;
 
@@ -65,17 +79,30 @@ export function parseBackup(text) {
     if (!goodId(appId) || !isPlainObject(values)) throw wrong;
     if (!Object.values(values).every((value) => typeof value === "string")) throw wrong;
   }
+  if (data.studyhubExport === 2) {
+    if (data.notes !== undefined && !Array.isArray(data.notes)) throw wrong;
+    if (data.meta !== undefined && !isPlainObject(data.meta)) throw wrong;
+  }
   return data;
 }
 
-// Keeps the same ids. Deletes no apps and no progress keys.
+export function summarizeBackup(data) {
+  const apps = data.apps.length;
+  const notes = Array.isArray(data.notes) ? data.notes.length : 0;
+  const meta = data.meta || {};
+  const books = Array.isArray(meta.os_workspace?.books) ? meta.os_workspace.books.length : 0;
+  const mistakes = Array.isArray(meta.os_mistakes?.items) ? meta.os_mistakes.items.length : 0;
+  const vocab = Array.isArray(meta.os_vocab?.words) ? meta.os_vocab.words.length : 0;
+  return { version: data.studyhubExport, apps, notes, books, mistakes, vocab };
+}
+
 export async function importBackup(uid, data) {
   needInternet();
   flushAll();
+  flushOS();
   const existing = new Map((await readApps(uid)).map((item) => [item.id, item]));
   const ver = Date.now().toString(36);
 
-  // Compress every file before writing anything.
   const packed = [];
   for (const item of data.apps) packed.push(await gzipPieces(item.html));
 
@@ -83,12 +110,13 @@ export async function importBackup(uid, data) {
     const { pieces, size } = packed[n];
     const chunk = (v, i) => doc(db, "users", uid, "apps", item.id, "chunks", v + "_" + i);
     pieces.forEach((piece, i) => {
-      send(setDoc(chunk(ver, i), { data: piece }), "Could not import an app file");
+      send(setDoc(chunk(ver, i), { data: piece }), "Could not import app file chunk");
     });
     send(
       setDoc(doc(db, "users", uid, "apps", item.id), {
         name: item.name,
         category: item.category,
+        folderId: item.folderId || "",
         pinned: item.pinned,
         order: item.order,
         ver,
@@ -97,12 +125,12 @@ export async function importBackup(uid, data) {
         deleted: item.deleted,
         updatedAtMs: Date.now()
       }),
-      "Could not import an app"
+      "Could not import app"
     );
     const old = existing.get(item.id);
     if (old && old.ver !== ver) {
-      for (let i = 0; i < old.chunkCount; i++) {
-        send(deleteDoc(chunk(old.ver, i)), "Could not remove an old app file");
+      for (let i = 0; i < (old.chunkCount || 0); i++) {
+        send(deleteDoc(chunk(old.ver, i)), "Could not remove old app chunk");
       }
     }
   });
@@ -112,13 +140,27 @@ export async function importBackup(uid, data) {
     if (!known.has(appId)) continue;
     for (const [key, value] of Object.entries(values)) {
       const ref = doc(db, "users", uid, "apps", appId, "kv", keyId(key));
-      send(setDoc(ref, kvData(key, value)), "Could not import progress");
+      send(setDoc(ref, kvData(key, value)), "Could not import app progress");
     }
   }
-  if (Object.keys(data.settings).length > 0) {
-    const ref = doc(db, "users", uid, "meta", "settings");
-    send(setDoc(ref, data.settings, { merge: true }), "Could not import settings");
+
+  if (data.studyhubExport === 2 && isPlainObject(data.meta)) {
+    for (const [docId, docData] of Object.entries(data.meta)) {
+      if (goodId(docId) && isPlainObject(docData)) {
+        send(setDoc(doc(db, "users", uid, "meta", docId), docData, { merge: true }), "Could not import OS data");
+      }
+    }
+  } else if (Object.keys(data.settings).length > 0) {
+    send(setDoc(doc(db, "users", uid, "meta", "settings"), data.settings, { merge: true }), "Could not import settings");
   }
+
+  if (data.studyhubExport === 2 && Array.isArray(data.notes)) {
+    for (const note of data.notes) {
+      if (!isPlainObject(note) || !goodId(note.id)) continue;
+      const { id, ...rest } = note;
+      send(setDoc(doc(db, "users", uid, "notes", id), rest, { merge: true }), "Could not import note");
+    }
+  }
+
   return waitSaved(30000);
 }
-// END OF FILE: transfer.js

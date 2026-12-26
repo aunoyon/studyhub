@@ -1,108 +1,18 @@
-// progress.js - loads and saves each app's progress (its "localStorage")
+// progress.js - loads and saves each study mini-app's localStorage progress
 import {
-  db, collection, doc, setDoc, deleteDoc, deleteField,
+  db, collection, doc, setDoc, deleteDoc,
   getDocsFromServer, getDocsFromCache, waitForPendingWrites
 } from "./firebase.js";
 import { addLog } from "./app.js";
+import { rebuildValue, buildKvWrite, keyId } from "./codec.js";
+
+export { rebuildValue };
 
 const SERVER_WAIT_MS = 6000;
 const SAVE_DELAY_MS = 1000;
-const pending = new Map(); // one waiting save for each app key
+const pending = new Map();
 let changeCount = 0;
 let syncListener = null;
-
-// ---------- helpers ----------
-
-function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-// Returns the object if the text is a JSON object, otherwise null.
-function parseObject(text) {
-  if (typeof text !== "string") return null;
-  try {
-    const value = JSON.parse(text);
-    return isPlainObject(value) ? value : null;
-  } catch {
-    return null;
-  }
-}
-
-// Map of JSON.stringify(path) -> JSON.stringify(leaf)
-function flatten(value, path = [], out = new Map()) {
-  if (isPlainObject(value) && Object.keys(value).length > 0) {
-    for (const name of Object.keys(value)) flatten(value[name], [...path, name], out);
-  } else {
-    out.set(JSON.stringify(path), JSON.stringify(value));
-  }
-  return out;
-}
-
-// Sets a normal property, even when the name is "__proto__".
-function put(target, name, value) {
-  Object.defineProperty(target, name, {
-    value, writable: true, enumerable: true, configurable: true
-  });
-}
-
-// Turns a saved kv document back into the app's string (undefined = no key).
-export function rebuildValue(data) {
-  if (typeof data.s === "string") return data.s;
-  const entries = Object.entries(data.f || {})
-    .map(([path, leaf]) => [JSON.parse(path), JSON.parse(leaf)])
-    .sort((a, b) => a[0].length - b[0].length); // nested entries win
-  if (entries.length === 0) return undefined;
-
-  let root = {};
-  for (const [path, leaf] of entries) {
-    if (path.length === 0) {
-      root = leaf;
-      continue;
-    }
-    if (!isPlainObject(root)) root = {};
-    let node = root;
-    for (const name of path.slice(0, -1)) {
-      if (!Object.prototype.hasOwnProperty.call(node, name) || !isPlainObject(node[name])) {
-        put(node, name, {});
-      }
-      node = node[name];
-    }
-    put(node, path[path.length - 1], leaf);
-  }
-  return JSON.stringify(root);
-}
-
-// What to write when a value changes from oldValue to newValue (null = nothing).
-function buildWrite(key, oldValue, newValue) {
-  if (oldValue === newValue) return null;
-  const newObject = parseObject(newValue);
-  if (!newObject) return { k: key, s: newValue, f: deleteField() };
-
-  const oldObject = parseObject(oldValue);
-  const before = oldObject ? flatten(oldObject) : new Map();
-  const after = flatten(newObject);
-  const changes = [];
-  for (const [path, leaf] of after) {
-    if (before.get(path) !== leaf) changes.push([path, leaf]);
-  }
-  for (const path of before.keys()) {
-    if (!after.has(path)) changes.push([path, deleteField()]);
-  }
-  if (changes.length === 0) return null;
-  return { k: key, f: Object.fromEntries(changes), s: deleteField() };
-}
-
-// Firestore does not allow a few ids, so those are written another way.
-function keyId(key) {
-  if (key === "") return "%";
-  const id = encodeURIComponent(key);
-  if (id === "." || id === ".." || /^__.*__$/.test(id)) {
-    return id.replace(/\./g, "%2E").replace(/_/g, "%5F");
-  }
-  return id;
-}
-
-// ---------- sync badge ----------
 
 function tell(status) {
   if (syncListener) syncListener(status);
@@ -119,14 +29,11 @@ function checkSynced() {
   );
 }
 
-// callback gets "Waiting" or "Synced"
 export function watchSync(callback) {
   syncListener = callback;
   tell("Waiting");
   checkSynced();
 }
-
-// ---------- loading ----------
 
 function withTimeout(promise, ms) {
   return new Promise((resolve, reject) => {
@@ -169,8 +76,6 @@ export async function loadProgress(uid, appId) {
   return values;
 }
 
-// ---------- saving (never wait for a write) ----------
-
 function send(startWrite) {
   const failed = (err) => addLog("Could not save app progress", err, true);
   try {
@@ -190,7 +95,7 @@ function writeNow(id) {
   clearTimeout(item.timer);
   pending.delete(id);
   send(() => {
-    const data = buildWrite(item.key, item.oldValue, item.newValue);
+    const data = buildKvWrite(item.key, item.oldValue, item.newValue);
     if (!data) return Promise.resolve();
     return setDoc(kvRef(item.uid, item.appId, item.key), data, { merge: true });
   });
@@ -202,9 +107,8 @@ export function saveKey(uid, appId, key, newValue, oldValue) {
   tell("Waiting");
   const item = pending.get(id);
   if (item) {
-    item.newValue = newValue; // keep the first old value of the burst
+    item.newValue = newValue;
   } else {
-    // The timer is not restarted, so a busy app is still saved every second.
     const timer = setTimeout(() => {
       writeNow(id);
       checkSynced();
@@ -219,7 +123,7 @@ export function removeKey(uid, appId, key) {
   changeCount += 1;
   tell("Waiting");
   const item = pending.get(id);
-  if (item) clearTimeout(item.timer); // or the old save would come back
+  if (item) clearTimeout(item.timer);
   pending.delete(id);
   send(() => deleteDoc(kvRef(uid, appId, key)));
   checkSynced();
@@ -234,4 +138,3 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden") flushAll();
 });
 window.addEventListener("pagehide", flushAll);
-// END OF FILE: progress.js

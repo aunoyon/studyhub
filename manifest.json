@@ -1,13 +1,13 @@
 {
-  "name": "Study Hub",
-  "short_name": "Study Hub",
-  "description": "Private offline-capable study notes and tasks hub.",
+  "name": "StudyHub OS — BCS Command Center",
+  "short_name": "StudyHub OS",
+  "description": "5-year offline-first personal BCS study OS: bookshelf, folders, syllabus, active recall notes, mistake notebook, exam simulator, and mini-apps.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f4f6f9",
-  "theme_color": "#1a56db",
+  "background_color": "#f5f7fb",
+  "theme_color": "#1d4ed8",
   "icons": [
     {
       "src": "./icon.svg",

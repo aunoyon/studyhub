@@ -1,19 +1,21 @@
-const CACHE_NAME = "studyhub-v6";
+const CACHE_NAME = "studyhub-os-v2";
 
 const APP_FILES = [
   "./",
   "./index.html",
   "./style.css",
+  "./hub.css",
   "./app.js",
+  "./os-state.js",
   "./firebase.js",
   "./config.js",
   "./manifest.json",
   "./icon.svg",
   "./hub.js",
   "./store.js",
-  "./hub.css",
   "./progress.js",
   "./bridge.js",
+  "./codec.js",
   "./offline.js",
   "./backup-data.js",
   "./backup.js",
@@ -31,16 +33,14 @@ const FIREBASE_SDK_FILES = [
 ];
 
 const SLOW_MS = 3000;
-let useSaved = false; // true while a page was opened from the saved copy
+let useSaved = false;
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      // "reload" skips the browser's old copies, so new versions are saved
       await cache.addAll(APP_FILES.map((url) => new Request(url, { cache: "reload" })));
 
-      // Best-effort cache for Firebase SDK modules so offline reload works
       await Promise.allSettled(
         FIREBASE_SDK_FILES.map(async (url) => {
           const response = await fetch(url, { mode: "cors" });
@@ -83,11 +83,8 @@ self.addEventListener("fetch", (event) => {
     url.hostname === "www.gstatic.com" &&
     url.pathname.startsWith("/firebasejs/");
 
-  if (!isAppAsset && !isFirebaseSdk) {
-    return;
-  }
+  if (!isAppAsset && !isFirebaseSdk) return;
 
-  // Versioned Firebase SDK files: cache-first
   if (isFirebaseSdk) {
     event.respondWith(
       (async () => {
@@ -105,8 +102,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // App files: network-first (so updates appear quickly). If the internet is
-  // off or does not answer in 3 seconds, use the saved copy.
+  // Network-first with 3-second weak-internet timeout fallback to cached shell
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
@@ -117,11 +113,9 @@ self.addEventListener("fetch", (event) => {
       if (!saved && isPage) {
         saved = (await cache.match("./index.html")) || (await cache.match("./"));
       }
-      // A slow page takes all its files from the saved copy, so they match.
       if (saved && useSaved && !isPage) return saved;
 
       const network = fetch(request, { cache: "no-cache" }).then(async (response) => {
-        // A late answer is not stored, so old and new files are never mixed.
         if (response.ok && response.type === "basic" && !useSaved) {
           await cache.put(request, response.clone());
         }
@@ -131,7 +125,7 @@ self.addEventListener("fetch", (event) => {
       if (!saved) return network.catch(() => Response.error());
 
       let timer;
-      const slow = new Promise((resolve, reject) => {
+      const slow = new Promise((_, reject) => {
         timer = setTimeout(reject, SLOW_MS);
       });
       try {
@@ -146,4 +140,3 @@ self.addEventListener("fetch", (event) => {
     })()
   );
 });
-// END OF FILE: sw.js

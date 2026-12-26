@@ -1,9 +1,11 @@
-// backup-data.js - small tools shared by backups, export, import and trash
+// backup-data.js - shared Firestore server-read & gzip utilities for backup, export, import, trash
 import {
   db, collection, getDocsFromServer, waitForPendingWrites, Bytes
 } from "./firebase.js";
 import { addLog } from "./app.js";
-import { rebuildValue } from "./progress.js";
+import { rebuildValue, kvData, keyId, isPlainObject } from "./codec.js";
+
+export { kvData, keyId, isPlainObject };
 
 const CHUNK_SIZE = 900000;
 const SERVER_WAIT_MS = 30000;
@@ -19,7 +21,6 @@ export function withTimeout(promise, ms) {
   });
 }
 
-// Never wait for a write on the screen: offline it does not finish.
 export function send(promise, message) {
   promise.catch((err) => addLog(message, err, true));
 }
@@ -28,13 +29,11 @@ export function needInternet() {
   if (!navigator.onLine) throw new Error("Connect to the internet first.");
 }
 
-// Always asks the server, so we never work with half-loaded data.
 export function readServer(ref) {
   needInternet();
   return withTimeout(getDocsFromServer(ref), SERVER_WAIT_MS);
 }
 
-// true = everything on this device has reached the server
 export async function waitSaved(ms) {
   try {
     await withTimeout(waitForPendingWrites(db), ms);
@@ -60,51 +59,43 @@ export async function gunzipPieces(pieces) {
   return new Response(stream).text();
 }
 
-// ---------- the next part must work the same way as progress.js ----------
-
-export function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function flatten(value, path, out) {
-  if (isPlainObject(value) && Object.keys(value).length > 0) {
-    for (const name of Object.keys(value)) flatten(value[name], [...path, name], out);
-  } else {
-    out.push([JSON.stringify(path), JSON.stringify(value)]);
-  }
-  return out;
-}
-
-// The whole kv document for one key: {k, f} for an object, {k, s} for anything else.
-export function kvData(key, text) {
-  let value = null;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    // a plain string
-  }
-  if (!isPlainObject(value)) return { k: key, s: text };
-  return { k: key, f: Object.fromEntries(flatten(value, [], [])) };
-}
-
-export function keyId(key) {
-  if (key === "") return "%";
-  const id = encodeURIComponent(key);
-  if (id === "." || id === ".." || /^__.*__$/.test(id)) {
-    return id.replace(/\./g, "%2E").replace(/_/g, "%5F");
-  }
-  return id;
-}
-
-// ---------- reading everything ----------
-
-// All apps, including the ones in the trash.
 export async function readApps(uid) {
   const snapshot = await readServer(userCollection(uid, "apps"));
   return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
 }
 
-// { appId: { key: string } } for every app in the list
+export async function readNotesServer(uid) {
+  const snapshot = await readServer(userCollection(uid, "notes"));
+  return snapshot.docs.map((item) => {
+    const d = item.data();
+    return {
+      id: item.id,
+      title: d.title || "",
+      text: d.text || "",
+      folderId: d.folderId || "",
+      subjectId: d.subjectId || "",
+      topicId: d.topicId || "",
+      bookId: d.bookId || "",
+      vaultType: d.vaultType || "",
+      tags: Array.isArray(d.tags) ? d.tags : [],
+      cornell: Array.isArray(d.cornell) ? d.cornell : [],
+      pinned: Boolean(d.pinned),
+      deleted: Boolean(d.deleted),
+      createdAtMs: d.createdAtMs || Date.now(),
+      updatedAtMs: d.updatedAtMs || d.createdAtMs || Date.now()
+    };
+  });
+}
+
+export async function readMetaDocs(uid) {
+  const snapshot = await readServer(userCollection(uid, "meta"));
+  const out = Object.create(null);
+  for (const item of snapshot.docs) {
+    out[item.id] = item.data();
+  }
+  return out;
+}
+
 export async function readProgress(uid, apps) {
   const all = Object.create(null);
   for (const item of apps) {
@@ -119,4 +110,3 @@ export async function readProgress(uid, apps) {
   }
   return all;
 }
-// END OF FILE: backup-data.js

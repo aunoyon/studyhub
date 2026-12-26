@@ -83,11 +83,21 @@ export function watchNotes(uid, onData, onError) {
   );
 }
 
-export function addNote(uid, title, text) {
+export function addNote(uid, title, text, extra = {}) {
   const now = Date.now();
   return addDoc(notesCollection(uid), {
-    title,
-    text,
+    title: title || "",
+    text: text || "",
+    folderId: extra.folderId || "",
+    subjectId: extra.subjectId || "",
+    topicId: extra.topicId || "",
+    bookId: extra.bookId || "",
+    vaultType: extra.vaultType || "",
+    tags: Array.isArray(extra.tags) ? extra.tags : [],
+    cornell: Array.isArray(extra.cornell) ? extra.cornell : [],
+    pinned: Boolean(extra.pinned),
+    deleted: false,
+    schemaVersion: 2,
     createdAtMs: now,
     updatedAtMs: now,
     createdAt: serverTimestamp(),
@@ -95,10 +105,22 @@ export function addNote(uid, title, text) {
   });
 }
 
-export function updateNote(uid, noteId, title, text) {
+export function updateNote(uid, noteId, title, text, extra = null) {
+  const payload = {
+    updatedAtMs: Date.now(),
+    updatedAt: serverTimestamp()
+  };
+  if (title !== undefined) payload.title = title;
+  if (text !== undefined) payload.text = text;
+  if (extra && typeof extra === "object") {
+    Object.assign(payload, extra);
+  }
+  return updateDoc(doc(db, "users", uid, "notes", noteId), payload);
+}
+
+export function patchNote(uid, noteId, fields) {
   return updateDoc(doc(db, "users", uid, "notes", noteId), {
-    title,
-    text,
+    ...fields,
     updatedAtMs: Date.now(),
     updatedAt: serverTimestamp()
   });
@@ -108,7 +130,6 @@ export function deleteNote(uid, noteId) {
   return deleteDoc(doc(db, "users", uid, "notes", noteId));
 }
 
-// Firestore tools used by the study app files
 export {
   doc,
   collection,
@@ -125,6 +146,6 @@ export {
   Bytes,
   waitForPendingWrites,
   terminate,
-  clearIndexedDbPersistence
+  clearIndexedDbPersistence,
+  serverTimestamp
 };
-// END OF FILE: firebase.js

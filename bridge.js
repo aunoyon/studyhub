@@ -1,4 +1,4 @@
-// bridge.js - runs one study app in a locked iframe with its own storage
+// bridge.js - runs one study app in a locked iframe with its own synced localStorage
 import { loadProgress, saveKey, removeKey, flushAll } from "./progress.js";
 import { loadHtml } from "./store.js";
 import { addLog } from "./app.js";
@@ -7,11 +7,9 @@ import { addLog } from "./app.js";
 const SANDBOX = "allow-scripts allow-popups allow-popups-to-escape-sandbox " +
   "allow-modals allow-downloads allow-forms";
 
-let openCount = 0; // goes up on every close, so a late load is ignored
-let current = null; // { uid, appId, frame }
+let openCount = 0;
+let current = null;
 
-// This function is copied into the app and runs there, before the app's code.
-// It cannot use anything from outside itself.
 function bridgeScript(entries) {
   "use strict";
   function send(message) {
@@ -88,18 +86,17 @@ function bridgeScript(entries) {
   Object.defineProperty(window, "localStorage", { configurable: true, value: local });
   Object.defineProperty(window, "sessionStorage", { configurable: true, value: session });
 
-  // "#..." links only scroll inside the app.
   document.addEventListener("click", (event) => {
     const link = event.target && event.target.closest && event.target.closest("a[href], area[href]");
     if (!link) return;
     const href = link.getAttribute("href");
-    if (href.charAt(0) !== "#") return;
+    if (!href || href.charAt(0) !== "#") return;
     event.preventDefault();
     let id = href.slice(1);
     try {
       id = decodeURIComponent(id);
-    } catch (err) {
-      // keep the text as it is
+    } catch {
+      // keep raw
     }
     const target = document.getElementById(id) || document.getElementsByName(id)[0];
     if (target) target.scrollIntoView();
@@ -114,12 +111,10 @@ function bridgeScript(entries) {
   });
 }
 
-// Puts the bridge before every app script.
 function injectBridge(html, values) {
   const data = JSON.stringify(Object.entries(values)).replace(/</g, "\\u003c");
   const script = "<script>(" + bridgeScript.toString() + ")(" + data + ");</scr" + "ipt>";
 
-  // Blank out comments (same length) so a "<head>" inside one is not used.
   const plain = html.replace(/<!--[\s\S]*?-->/g, (comment) => " ".repeat(comment.length));
   const head = /<head(?=[\s/>])[^>]*>/i.exec(plain);
   const firstScript = plain.search(/<script/i);
@@ -151,11 +146,9 @@ function onMessage(event) {
   }
 }
 
-// Returns true when the app is on screen, false if it was closed while loading.
 export async function openApp(uid, appId, container) {
   closeApp();
   const mine = openCount;
-  // Progress and file must both be ready before the app can start.
   const [values, html] = await Promise.all([
     loadProgress(uid, appId),
     loadHtml(uid, appId)
@@ -180,4 +173,3 @@ export function closeApp() {
   current = null;
   flushAll();
 }
-// END OF FILE: bridge.js
