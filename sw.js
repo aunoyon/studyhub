@@ -1,4 +1,4 @@
-const CACHE_NAME = "studyhub-v2";
+const CACHE_NAME = "studyhub-v3";
 
 const APP_FILES = [
   "./",
@@ -11,7 +11,9 @@ const APP_FILES = [
   "./icon.svg",
   "./hub.js",
   "./store.js",
-  "./hub.css"
+  "./hub.css",
+  "./progress.js",
+  "./bridge.js"
 ];
 
 const FIREBASE_SDK_FILES = [
