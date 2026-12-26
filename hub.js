@@ -4,6 +4,7 @@ import { addLog } from "./app.js";
 import { watchApps, addApp, replaceApp, updateApp } from "./store.js";
 import { openApp, closeApp } from "./bridge.js";
 import { watchSync } from "./progress.js";
+import { keepOffline, stopOffline } from "./offline.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -202,6 +203,7 @@ watchAuth((user) => {
   uid = user ? user.uid : null;
   apps = [];
   replaceId = null;
+  stopOffline();
   hideViewer();
   closeForm();
   showStatus("", "");
@@ -210,6 +212,7 @@ watchAuth((user) => {
   stopWatching = watchApps(uid, (list) => {
     apps = list;
     render();
+    keepOffline(uid, list);
   });
 });
 // END OF FILE: hub.js
