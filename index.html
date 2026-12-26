@@ -122,6 +122,29 @@
       </div>
 
       <details class="card account-card">
+        <summary class="account-summary">Backup and trash</summary>
+        <div class="account-content">
+          <p id="snapStatus" class="status-msg" aria-live="polite"></p>
+
+          <label class="field backup-field">
+            <span class="field-label">Go back to a date</span>
+            <select id="snapDate" class="input"></select>
+          </label>
+
+          <div class="btn-row">
+            <button id="restoreBtn" class="btn" type="button">Restore this date</button>
+            <button id="trashBtn" class="btn" type="button">Open trash</button>
+            <button id="exportBtn" class="btn" type="button">Export everything</button>
+            <button id="importBtn" class="btn" type="button">Import</button>
+            <button id="eraseBtn" class="btn btn-danger" type="button">Sign out and erase this device</button>
+          </div>
+
+          <input id="importFile" class="hidden" type="file" accept=".json,application/json">
+          <p id="backupStatus" class="status-msg" aria-live="polite"></p>
+        </div>
+      </details>
+
+      <details class="card account-card">
         <summary class="account-summary">Account</summary>
         <div class="account-content">
           <div class="info-box">
@@ -158,6 +181,19 @@
     </div>
     <p id="viewerMessage" class="status-msg viewer-message" aria-live="polite"></p>
     <div id="viewerFrame" class="viewer-body"></div>
+  </div>
+
+  <div id="trashModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="trashTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="trashTitle">Trash</h3>
+        <button id="closeTrashBtn" class="btn" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <p id="trashStatus" class="status-msg" aria-live="polite"></p>
+        <div id="trashList" class="hub-list"></div>
+      </div>
+    </div>
   </div>
 
   <div id="logModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="logTitle">

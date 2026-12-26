@@ -91,4 +91,12 @@
   border: 0;
   background: #fff;
 }
+/* Backup card and trash window */
+.backup-field {
+  margin-top: 12px;
+}
+
+.trash-actions {
+  margin-top: 10px;
+}
 /* END OF FILE: hub.css */

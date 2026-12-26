@@ -5,6 +5,7 @@ import { watchApps, addApp, replaceApp, updateApp } from "./store.js";
 import { openApp, closeApp } from "./bridge.js";
 import { watchSync } from "./progress.js";
 import { keepOffline, stopOffline } from "./offline.js";
+import { startBackup, dailyBackup } from "./backup-ui.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -208,11 +209,13 @@ watchAuth((user) => {
   closeForm();
   showStatus("", "");
   $("hubList").textContent = "";
+  startBackup(uid);
   if (!uid) return;
   stopWatching = watchApps(uid, (list) => {
     apps = list;
     render();
     keepOffline(uid, list);
+    dailyBackup();
   });
 });
 // END OF FILE: hub.js
