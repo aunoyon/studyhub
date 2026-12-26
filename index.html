@@ -12,6 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./hub.css">
   <script>
     window.__hubLogs = [];
     window.addEventListener("error", function (event) {
@@ -51,7 +52,7 @@
 
     <section id="loginView" class="card center-card hidden">
       <h2>Welcome to Study Hub</h2>
-      <p class="muted">Sign in with your Google account to save and sync your study notes.</p>
+      <p class="muted">Sign in with your Google account to save and sync your study apps.</p>
       <button id="signInBtn" class="btn btn-primary" type="button">
         Sign in with Google
       </button>
@@ -59,6 +60,39 @@
     </section>
 
     <section id="homeView" class="stack hidden">
+      <div class="card">
+        <div class="section-header">
+          <h2>My Study Apps</h2>
+          <button id="hubAddBtn" class="btn btn-primary btn-small" type="button">+ Add app</button>
+        </div>
+
+        <form id="hubForm" class="hub-form hidden">
+          <label class="field">
+            <span class="field-label">App file (.html)</span>
+            <input id="hubFile" class="input" type="file" accept=".html,.htm,text/html">
+          </label>
+
+          <label class="field">
+            <span class="field-label">Name</span>
+            <input id="hubName" class="input" type="text" placeholder="e.g., Biology quiz" autocomplete="off">
+          </label>
+
+          <label class="field">
+            <span class="field-label">Category</span>
+            <input id="hubCategory" class="input" type="text" placeholder="e.g., Science" autocomplete="off">
+          </label>
+
+          <div class="form-actions">
+            <button id="hubSaveBtn" class="btn btn-primary" type="submit">Add</button>
+            <button id="hubCancelBtn" class="btn" type="button">Cancel</button>
+          </div>
+        </form>
+
+        <input id="hubReplaceFile" class="hidden" type="file" accept=".html,.htm,text/html">
+        <p id="hubStatus" class="status-msg" aria-live="polite"></p>
+        <div id="hubList" class="hub-list"></div>
+      </div>
+
       <div class="card">
         <div class="section-header">
           <h2>Quick Study Notes</h2>
@@ -133,5 +167,7 @@
   </div>
 
   <script type="module" src="./app.js"></script>
+  <script type="module" src="./hub.js"></script>
 </body>
 </html>
+<!-- END OF FILE: index.html -->
