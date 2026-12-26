@@ -1,4 +1,4 @@
-const CACHE_NAME = "studyhub-v3";
+const CACHE_NAME = "studyhub-v4";
 
 const APP_FILES = [
   "./",
@@ -13,7 +13,8 @@ const APP_FILES = [
   "./store.js",
   "./hub.css",
   "./progress.js",
-  "./bridge.js"
+  "./bridge.js",
+  "./offline.js"
 ];
 
 const FIREBASE_SDK_FILES = [
@@ -21,6 +22,9 @@ const FIREBASE_SDK_FILES = [
   "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js",
   "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js"
 ];
+
+const SLOW_MS = 3000;
+let useSaved = false; // true while a page was opened from the saved copy
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -94,29 +98,43 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // App files: network-first (so updates appear quickly), fallback to cache offline
+  // App files: network-first (so updates appear quickly). If the internet is
+  // off or does not answer in 3 seconds, use the saved copy.
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      try {
-        const response = await fetch(request, { cache: "no-cache" });
-        if (response.ok && response.type === "basic") {
-          cache.put(request, response.clone());
+      const isPage = request.mode === "navigate";
+      if (isPage) useSaved = false;
+
+      let saved = await cache.match(request);
+      if (!saved && isPage) {
+        saved = (await cache.match("./index.html")) || (await cache.match("./"));
+      }
+      // A slow page takes all its files from the saved copy, so they match.
+      if (saved && useSaved && !isPage) return saved;
+
+      const network = fetch(request, { cache: "no-cache" }).then(async (response) => {
+        // A late answer is not stored, so old and new files are never mixed.
+        if (response.ok && response.type === "basic" && !useSaved) {
+          await cache.put(request, response.clone());
         }
         return response;
+      });
+
+      if (!saved) return network.catch(() => Response.error());
+
+      let timer;
+      const slow = new Promise((resolve, reject) => {
+        timer = setTimeout(reject, SLOW_MS);
+      });
+      try {
+        return await Promise.race([network, slow]);
       } catch {
-        const cached = await cache.match(request);
-        if (cached) return cached;
-
-        if (request.mode === "navigate") {
-          return (
-            (await cache.match("./index.html")) ||
-            (await cache.match("./")) ||
-            Response.error()
-          );
-        }
-
-        return Response.error();
+        if (isPage) useSaved = true;
+        network.catch(() => {});
+        return saved;
+      } finally {
+        clearTimeout(timer);
       }
     })()
   );
