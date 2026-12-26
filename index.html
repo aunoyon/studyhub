@@ -4,9 +4,92 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Study Hub</title>
+  <link rel="stylesheet" href="./style.css">
+  <script>
+    window.__hubLogs = [];
+    window.addEventListener("error", function (event) {
+      if (event && event.target && event.target !== window && event.target.src) {
+        var msg = "Could not load file: " + event.target.src;
+        window.__hubLogs.push({
+          text: "[" + new Date().toLocaleTimeString() + "] ERROR: " + msg,
+          isError: true
+        });
+        var errEl = document.getElementById("loadingErr");
+        if (errEl) {
+          errEl.textContent = msg;
+        }
+      }
+    }, true);
+  </script>
 </head>
-<body style="font-family: sans-serif; padding: 24px; text-align: center;">
-  <h1>Study Hub</h1>
-  <p>Step 1 test page is working!</p>
+<body>
+  <header class="topbar">
+    <h1 class="brand">Study Hub</h1>
+    <button id="logBtn" class="btn btn-small" type="button">
+      Log <span id="logBadge" class="badge hidden">0</span>
+    </button>
+  </header>
+
+  <main class="container">
+    <section id="loadingView" class="card center-card">
+      <h2>Study Hub</h2>
+      <p class="muted">Checking sign-in status...</p>
+      <p id="loadingErr" class="status-msg error"></p>
+    </section>
+
+    <section id="loginView" class="card center-card hidden">
+      <h2>Welcome to Study Hub</h2>
+      <p class="muted">Sign in with your Google account to keep your study apps and progress synced.</p>
+      <button id="signInBtn" class="btn btn-primary" type="button">
+        Sign in with Google
+      </button>
+      <p id="authStatus" class="status-msg"></p>
+    </section>
+
+    <section id="homeView" class="card hidden">
+      <h2>You are signed in</h2>
+      <p class="muted">Use your UID below to lock your database so only your account can read or write.</p>
+
+      <div class="info-box">
+        <div class="info-label">Name</div>
+        <div id="userName" class="info-value"></div>
+      </div>
+
+      <div class="info-box">
+        <div class="info-label">Email</div>
+        <div id="userEmail" class="info-value"></div>
+      </div>
+
+      <div class="info-box">
+        <div class="info-label">Your UID</div>
+        <div id="userUid" class="uid-text"></div>
+      </div>
+
+      <div class="btn-row">
+        <button id="copyUidBtn" class="btn" type="button">Copy UID</button>
+        <button id="signOutBtn" class="btn btn-danger" type="button">Sign out</button>
+      </div>
+
+      <p id="homeStatus" class="status-msg"></p>
+    </section>
+  </main>
+
+  <div id="logModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="logTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="logTitle">Log</h3>
+        <button id="closeLogBtn" class="btn btn-small" type="button">Close</button>
+      </div>
+      <div class="modal-body">
+        <pre id="logOutput" class="log-box">No messages yet.</pre>
+      </div>
+      <div class="modal-footer">
+        <button id="clearLogBtn" class="btn btn-small" type="button">Clear</button>
+        <button id="copyLogBtn" class="btn btn-primary btn-small" type="button">Copy</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./app.js"></script>
 </body>
 </html>
