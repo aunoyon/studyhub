@@ -1,4 +1,12 @@
-import { signInWithGoogle, signOutUser, watchAuth } from "./firebase.js";
+import {
+  signInWithGoogle,
+  signOutUser,
+  watchAuth,
+  watchNotes,
+  addNote,
+  updateNote,
+  deleteNote
+} from "./firebase.js";
 
 const loadingView = document.getElementById("loadingView");
 const loginView = document.getElementById("loginView");
@@ -14,6 +22,16 @@ const userEmailEl = document.getElementById("userEmail");
 const userUidEl = document.getElementById("userUid");
 const homeStatus = document.getElementById("homeStatus");
 
+const syncStatusEl = document.getElementById("syncStatus");
+const noteForm = document.getElementById("noteForm");
+const noteTitleInput = document.getElementById("noteTitle");
+const noteTextInput = document.getElementById("noteText");
+const saveNoteBtn = document.getElementById("saveNoteBtn");
+const cancelEditBtn = document.getElementById("cancelEditBtn");
+const noteStatus = document.getElementById("noteStatus");
+const notesCountEl = document.getElementById("notesCount");
+const notesListEl = document.getElementById("notesList");
+
 const logBtn = document.getElementById("logBtn");
 const logBadge = document.getElementById("logBadge");
 const logModal = document.getElementById("logModal");
@@ -26,8 +44,25 @@ const logEntries = Array.isArray(window.__hubLogs) ? window.__hubLogs : [];
 window.__hubLogs = logEntries;
 let errorCount = logEntries.filter((entry) => entry.isError).length;
 
+let currentUser = null;
+let unsubscribeNotes = null;
+let currentNotes = [];
+let editingNoteId = null;
+let lastMeta = null;
+let hasNotesError = false;
+
 function formatTime() {
   return new Date().toLocaleTimeString();
+}
+
+function formatTimestamp(ms) {
+  if (!ms) return "";
+  const date = new Date(ms);
+  try {
+    return date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+  } catch {
+    return date.toLocaleString();
+  }
 }
 
 function formatError(err) {
@@ -65,9 +100,10 @@ export function addLog(message, err = null, isError = Boolean(err)) {
   updateLogUI();
 }
 
-function setStatus(element, message, isError = false) {
+function setStatus(element, message, type = "") {
   element.textContent = message;
-  element.classList.toggle("error", isError);
+  element.classList.toggle("error", type === "error");
+  element.classList.toggle("success", type === "success");
 }
 
 async function copyText(text) {
@@ -102,12 +138,230 @@ function showView(viewName) {
   homeView.classList.toggle("hidden", viewName !== "home");
 }
 
+function updateSyncStatus() {
+  syncStatusEl.className = "sync-pill";
+
+  if (hasNotesError) {
+    syncStatusEl.textContent = "Sync error";
+    syncStatusEl.classList.add("error");
+    return;
+  }
+
+  const hasPending =
+    (lastMeta && lastMeta.hasPendingWrites) ||
+    currentNotes.some((note) => note.pendingSync);
+
+  if (!navigator.onLine) {
+    syncStatusEl.textContent = hasPending ? "Offline (pending sync)" : "Offline";
+    syncStatusEl.classList.add("offline");
+    return;
+  }
+
+  if (hasPending) {
+    syncStatusEl.textContent = "Syncing...";
+    syncStatusEl.classList.add("pending");
+    return;
+  }
+
+  if (lastMeta && lastMeta.fromCache) {
+    syncStatusEl.textContent = "Loaded from device";
+    syncStatusEl.classList.add("offline");
+    return;
+  }
+
+  if (lastMeta) {
+    syncStatusEl.textContent = "Synced";
+    syncStatusEl.classList.add("synced");
+    return;
+  }
+
+  syncStatusEl.textContent = "Connecting...";
+}
+
+function resetNoteForm() {
+  editingNoteId = null;
+  noteForm.reset();
+  saveNoteBtn.textContent = "Save note";
+  cancelEditBtn.classList.add("hidden");
+}
+
+function renderNotes() {
+  notesListEl.innerHTML = "";
+
+  if (currentNotes.length === 0) {
+    notesCountEl.textContent = "";
+    const empty = document.createElement("div");
+    empty.className = "empty-state";
+    empty.textContent = "No notes yet. Write your first note above to test saving and syncing.";
+    notesListEl.appendChild(empty);
+    return;
+  }
+
+  notesCountEl.textContent =
+    currentNotes.length === 1
+      ? "1 note saved"
+      : `${currentNotes.length} notes saved`;
+
+  for (const note of currentNotes) {
+    const item = document.createElement("article");
+    item.className = "note-item";
+    if (note.pendingSync) {
+      item.classList.add("pending");
+    }
+
+    const top = document.createElement("div");
+    top.className = "note-top";
+
+    const titleEl = document.createElement("h3");
+    titleEl.className = "note-title";
+    titleEl.textContent = note.title || "Untitled note";
+    top.appendChild(titleEl);
+
+    if (note.pendingSync) {
+      const pendingBadge = document.createElement("span");
+      pendingBadge.className = "note-pending";
+      pendingBadge.textContent = "Pending sync";
+      top.appendChild(pendingBadge);
+    }
+
+    item.appendChild(top);
+
+    if (note.text) {
+      const bodyEl = document.createElement("p");
+      bodyEl.className = "note-body";
+      bodyEl.textContent = note.text;
+      item.appendChild(bodyEl);
+    }
+
+    const footer = document.createElement("div");
+    footer.className = "note-footer";
+
+    const metaEl = document.createElement("span");
+    metaEl.className = "note-meta";
+    const isEdited =
+      note.updatedAtMs &&
+      note.createdAtMs &&
+      note.updatedAtMs > note.createdAtMs + 2000;
+    const timeText = formatTimestamp(isEdited ? note.updatedAtMs : note.createdAtMs);
+    metaEl.textContent = timeText ? `${isEdited ? "Updated" : "Saved"} ${timeText}` : "";
+    footer.appendChild(metaEl);
+
+    const actions = document.createElement("div");
+    actions.className = "note-actions";
+
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "btn btn-small";
+    editBtn.textContent = "Edit";
+    editBtn.addEventListener("click", () => {
+      editingNoteId = note.id;
+      noteTitleInput.value = note.title || "";
+      noteTextInput.value = note.text || "";
+      saveNoteBtn.textContent = "Update note";
+      cancelEditBtn.classList.remove("hidden");
+      setStatus(noteStatus, "Editing note. Tap Update note when finished.");
+      noteForm.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      noteTextInput.focus();
+    });
+
+    const deleteBtn = document.createElement("button");
+    deleteBtn.type = "button";
+    deleteBtn.className = "btn btn-small btn-danger";
+    deleteBtn.textContent = "Delete";
+    deleteBtn.addEventListener("click", () => {
+      if (!currentUser) return;
+      if (!window.confirm("Delete this note?")) return;
+
+      if (editingNoteId === note.id) {
+        resetNoteForm();
+      }
+
+      setStatus(
+        noteStatus,
+        navigator.onLine ? "Deleting note..." : "Deleted on this device — will sync when online.",
+        navigator.onLine ? "" : "success"
+      );
+
+      deleteNote(currentUser.uid, note.id)
+        .then(() => {
+          setStatus(noteStatus, "Note deleted.", "success");
+          addLog("Deleted a note", null, false);
+        })
+        .catch((err) => {
+          addLog("Could not delete note", err, true);
+          setStatus(noteStatus, "Could not delete note. Tap Log to see details.", "error");
+        });
+    });
+
+    actions.appendChild(editBtn);
+    actions.appendChild(deleteBtn);
+    footer.appendChild(actions);
+    item.appendChild(footer);
+
+    notesListEl.appendChild(item);
+  }
+}
+
+function stopNotesListener() {
+  if (typeof unsubscribeNotes === "function") {
+    unsubscribeNotes();
+    unsubscribeNotes = null;
+  }
+  currentNotes = [];
+  lastMeta = null;
+  hasNotesError = false;
+  resetNoteForm();
+  notesCountEl.textContent = "";
+  notesListEl.innerHTML = "";
+  updateSyncStatus();
+}
+
+function startNotesListener(uid) {
+  stopNotesListener();
+  updateSyncStatus();
+
+  unsubscribeNotes = watchNotes(
+    uid,
+    (notes, meta) => {
+      currentNotes = notes;
+      lastMeta = meta;
+      hasNotesError = false;
+      renderNotes();
+      updateSyncStatus();
+    },
+    (err) => {
+      hasNotesError = true;
+      updateSyncStatus();
+      addLog("Could not load notes from Firestore", err, true);
+      if (err && err.code === "permission-denied") {
+        setStatus(
+          noteStatus,
+          "Permission denied. Check that your Firestore Rules use your exact UID.",
+          "error"
+        );
+      } else {
+        setStatus(noteStatus, "Could not sync notes. Tap Log to see details.", "error");
+      }
+    }
+  );
+}
+
 window.addEventListener("error", (event) => {
   addLog(event.message || "Unexpected page error", event.error, true);
 });
 
 window.addEventListener("unhandledrejection", (event) => {
   addLog("Unhandled error", event.reason, true);
+});
+
+window.addEventListener("online", () => {
+  updateSyncStatus();
+  addLog("Internet connection is back online", null, false);
+});
+
+window.addEventListener("offline", () => {
+  updateSyncStatus();
+  addLog("You are offline — notes will save on this device and sync later", null, false);
 });
 
 logBtn.addEventListener("click", () => {
@@ -150,13 +404,13 @@ signInBtn.addEventListener("click", () => {
     .catch((err) => {
       addLog("Google sign-in failed", err, true);
       if (err && err.code === "auth/popup-blocked") {
-        setStatus(authStatus, "Your browser blocked the sign-in popup. Please allow popups and try again.", true);
+        setStatus(authStatus, "Your browser blocked the sign-in popup. Please allow popups and try again.", "error");
       } else if (err && err.code === "auth/popup-closed-by-user") {
-        setStatus(authStatus, "Sign-in window was closed before finishing. Tap the button to try again.", true);
+        setStatus(authStatus, "Sign-in window was closed before finishing. Tap the button to try again.", "error");
       } else if (err && err.code === "auth/unauthorized-domain") {
-        setStatus(authStatus, "This website address is not authorized in Firebase yet.", true);
+        setStatus(authStatus, "This website address is not authorized in Firebase yet.", "error");
       } else {
-        setStatus(authStatus, "Sign-in did not work. Tap the Log button at the top to see the error.", true);
+        setStatus(authStatus, "Sign-in did not work. Tap the Log button at the top to see the error.", "error");
       }
     })
     .finally(() => {
@@ -164,11 +418,71 @@ signInBtn.addEventListener("click", () => {
     });
 });
 
+noteForm.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!currentUser) return;
+
+  const title = noteTitleInput.value.trim();
+  const text = noteTextInput.value.trim();
+
+  if (!title && !text) {
+    setStatus(noteStatus, "Please write a title or note first.", "error");
+    noteTextInput.focus();
+    return;
+  }
+
+  const isEditing = Boolean(editingNoteId);
+  const targetId = editingNoteId;
+  const actionPromise = isEditing
+    ? updateNote(currentUser.uid, targetId, title, text)
+    : addNote(currentUser.uid, title, text);
+
+  // Clear the form right away so saving still feels instant while offline
+  resetNoteForm();
+  setStatus(
+    noteStatus,
+    navigator.onLine
+      ? isEditing
+        ? "Note updated!"
+        : "Note saved!"
+      : isEditing
+        ? "Updated on this device — will sync when online."
+        : "Saved on this device — will sync when online.",
+    "success"
+  );
+
+  actionPromise
+    .then(() => {
+      addLog(isEditing ? "Updated a note" : "Saved a note", null, false);
+    })
+    .catch((err) => {
+      addLog(isEditing ? "Could not update note" : "Could not save note", err, true);
+      if (err && err.code === "permission-denied") {
+        setStatus(
+          noteStatus,
+          "Permission denied. Check that your Firestore Rules use your exact UID.",
+          "error"
+        );
+      } else {
+        setStatus(noteStatus, "Could not save note. Tap Log to see details.", "error");
+      }
+    });
+});
+
+cancelEditBtn.addEventListener("click", () => {
+  resetNoteForm();
+  setStatus(noteStatus, "");
+});
+
 copyUidBtn.addEventListener("click", async () => {
   const uid = userUidEl.textContent.trim();
   if (!uid) return;
   const ok = await copyText(uid);
-  setStatus(homeStatus, ok ? "UID copied!" : "Could not copy automatically. Select and copy your UID above.", !ok);
+  setStatus(
+    homeStatus,
+    ok ? "UID copied!" : "Could not copy automatically. Select and copy your UID above.",
+    ok ? "success" : "error"
+  );
 });
 
 signOutBtn.addEventListener("click", () => {
@@ -180,7 +494,7 @@ signOutBtn.addEventListener("click", () => {
     })
     .catch((err) => {
       addLog("Sign-out failed", err, true);
-      setStatus(homeStatus, "Could not sign out. Tap Log to see details.", true);
+      setStatus(homeStatus, "Could not sign out. Tap Log to see details.", "error");
     })
     .finally(() => {
       signOutBtn.disabled = false;
@@ -192,14 +506,22 @@ showView("loading");
 
 watchAuth((user) => {
   if (user) {
+    const isSameUser = currentUser && currentUser.uid === user.uid;
+    currentUser = user;
     userNameEl.textContent = user.displayName || "Google User";
     userEmailEl.textContent = user.email || "";
     userUidEl.textContent = user.uid;
     setStatus(authStatus, "");
     setStatus(homeStatus, "");
     showView("home");
-    addLog(`Signed in as ${user.displayName || user.email || user.uid}`, null, false);
+    if (!isSameUser || !unsubscribeNotes) {
+      addLog(`Signed in as ${user.displayName || user.email || user.uid}`, null, false);
+      startNotesListener(user.uid);
+    }
   } else {
+    currentUser = null;
+    stopNotesListener();
+    setStatus(noteStatus, "");
     userNameEl.textContent = "";
     userEmailEl.textContent = "";
     userUidEl.textContent = "";
