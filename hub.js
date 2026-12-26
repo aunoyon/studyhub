@@ -1,7 +1,9 @@
 // hub.js - the "My Study Apps" card
 import { watchAuth } from "./firebase.js";
 import { addLog } from "./app.js";
-import { watchApps, addApp, replaceApp, updateApp, loadHtml } from "./store.js";
+import { watchApps, addApp, replaceApp, updateApp } from "./store.js";
+import { openApp, closeApp } from "./bridge.js";
+import { watchSync } from "./progress.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -9,7 +11,7 @@ let uid = null;
 let stopWatching = null;
 let apps = [];
 let replaceId = null;
-const itemMessages = new Map(); // appId -> text shown under that app
+let viewCount = 0; // goes up each time the viewer opens or closes
 
 function showStatus(text, type) {
   const box = $("hubStatus");
@@ -24,12 +26,6 @@ function fail(message, err) {
 
 function isHtmlFile(file) {
   return /\.html?$/i.test(file.name) || file.type === "text/html";
-}
-
-function formatSize(bytes) {
-  if (bytes < 1024) return bytes + " bytes";
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
-  return (bytes / (1024 * 1024)).toFixed(1) + " MB";
 }
 
 function makeElement(tag, className, text) {
@@ -56,11 +52,9 @@ function render() {
   for (const item of apps) {
     const card = makeElement("div", "hub-item");
 
-    const open = makeButton("hub-open", undefined, () => openItem(item.id));
+    const open = makeButton("hub-open", undefined, () => openViewer(item));
     open.appendChild(makeElement("span", "hub-name", item.name));
     open.appendChild(makeElement("span", "hub-meta", item.category || "No category"));
-    const message = itemMessages.get(item.id);
-    if (message) open.appendChild(makeElement("span", "hub-meta", message));
 
     const row = makeElement("div", "form-actions");
     row.appendChild(makeButton("btn btn-small", "Replace file", () => chooseReplacement(item.id)));
@@ -72,22 +66,54 @@ function render() {
   }
 }
 
-// Until Phase 2, tapping an app only shows its size.
-async function openItem(appId) {
-  const user = uid;
-  itemMessages.set(appId, "Loading...");
-  render();
+function viewerMessage(text, type) {
+  const box = $("viewerMessage");
+  box.textContent = text;
+  box.className = "status-msg viewer-message" + (type ? " " + type : "") + (text ? "" : " hidden");
+}
+
+async function openViewer(item) {
+  if (!uid) return;
+  viewCount += 1;
+  const mine = viewCount;
+  $("viewerTitle").textContent = item.name;
+  $("viewer").classList.remove("hidden");
+  // The phone's Back button now closes the app instead of leaving Study Hub.
+  history.pushState({ hubViewer: true }, "");
+  viewerMessage("Opening...");
   try {
-    const html = await loadHtml(user, appId);
-    if (user !== uid) return;
-    itemMessages.set(appId, "Size: " + formatSize(new Blob([html]).size));
-    showStatus("", "");
+    const shown = await openApp(uid, item.id, $("viewerFrame"));
+    if (shown && mine === viewCount) viewerMessage("");
   } catch (err) {
-    if (user !== uid) return;
-    itemMessages.delete(appId);
-    fail("Could not load this app.", err);
+    if (mine !== viewCount) return;
+    const reason = err && err.message ? err.message : "Could not open this app.";
+    viewerMessage(reason, "error");
+    addLog("Could not open the app.", err, true);
   }
-  render();
+}
+
+function hideViewer() {
+  viewCount += 1;
+  closeApp();
+  $("viewer").classList.add("hidden");
+}
+
+// Our Back button works like the phone's Back button.
+function goBack() {
+  if ($("viewerBack").disabled) return;
+  $("viewerBack").disabled = true; // a double tap must not go back twice
+  history.back();
+}
+
+function onPopState() {
+  $("viewerBack").disabled = false;
+  if (!$("viewer").classList.contains("hidden")) hideViewer();
+}
+
+function showSync(status) {
+  const badge = $("viewerBadge");
+  badge.textContent = status;
+  badge.className = "sync-pill " + (status === "Synced" ? "synced" : "pending");
 }
 
 function chooseReplacement(appId) {
@@ -107,8 +133,6 @@ async function onReplaceChosen() {
   showStatus("Replacing...", "");
   try {
     await replaceApp(uid, appId, file);
-    itemMessages.delete(appId);
-    render();
     showStatus("File replaced.", "success");
     addLog("Replaced an app file", null, false);
   } catch (err) {
@@ -168,6 +192,9 @@ $("hubCancelBtn").addEventListener("click", () => {
 });
 $("hubForm").addEventListener("submit", onSubmit);
 $("hubReplaceFile").addEventListener("change", onReplaceChosen);
+$("viewerBack").addEventListener("click", goBack);
+window.addEventListener("popstate", onPopState);
+watchSync(showSync);
 
 watchAuth((user) => {
   if (stopWatching) stopWatching();
@@ -175,7 +202,7 @@ watchAuth((user) => {
   uid = user ? user.uid : null;
   apps = [];
   replaceId = null;
-  itemMessages.clear();
+  hideViewer();
   closeForm();
   showStatus("", "");
   $("hubList").textContent = "";
