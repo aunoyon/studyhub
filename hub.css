@@ -99,4 +99,17 @@
 .trash-actions {
   margin-top: 10px;
 }
+/* Organize */
+.btn-small, select.input, input.input { min-height: 44px; }
+.hub-tools { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.hub-more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.hub-more .field { margin-bottom: 10px; }
+.hub-more .btn-row { margin: 0 0 12px; }
+.hub-progress { display: flex; align-items: center; gap: 8px; }
+.hub-progress progress { flex: 1; height: 10px; accent-color: var(--primary); }
+
+/* Dark mode: fix the few colours that style.css writes directly */
+html.dark .note-item.pending { background: var(--warn-bg); }
+html.dark .btn-danger:hover { background: var(--danger-bg); }
+html.dark .badge { background: #b42318; }
 /* END OF FILE: hub.css */

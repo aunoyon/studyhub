@@ -79,7 +79,8 @@
 
           <label class="field">
             <span class="field-label">Category</span>
-            <input id="hubCategory" class="input" type="text" placeholder="e.g., Science" autocomplete="off">
+            <input id="hubCategory" class="input" type="text" placeholder="e.g., Science" autocomplete="off" list="catList">
+            <datalist id="catList"></datalist>
           </label>
 
           <div class="form-actions">
@@ -90,7 +91,31 @@
 
         <input id="hubReplaceFile" class="hidden" type="file" accept=".html,.htm,text/html">
         <p id="hubStatus" class="status-msg" aria-live="polite"></p>
+        <div class="hub-tools">
+          <input id="hubSearch" class="input" type="search" placeholder="Search apps" aria-label="Search apps">
+          <select id="hubFilter" class="input" aria-label="Show category"></select>
+        </div>
+        <p id="hubHint" class="hub-meta"></p>
         <div id="hubList" class="hub-list"></div>
+
+        <details class="hub-more">
+          <summary>Categories</summary>
+          <label class="field">
+            <span class="field-label">New category</span>
+            <input id="catName" class="input" type="text" autocomplete="off">
+          </label>
+          <div class="btn-row"><button id="catAddBtn" class="btn" type="button">Add category</button></div>
+          <label class="field">
+            <span class="field-label">Rename this category</span>
+            <select id="catSelect" class="input"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">New name</span>
+            <input id="catNewName" class="input" type="text" autocomplete="off">
+          </label>
+          <div class="btn-row"><button id="catRenameBtn" class="btn" type="button">Rename</button></div>
+          <p id="catStatus" class="status-msg" aria-live="polite"></p>
+        </details>
       </div>
 
       <div class="card">
@@ -120,6 +145,22 @@
         <div id="notesCount" class="note-meta" style="margin-top: 10px;"></div>
         <div id="notesList" class="notes-list"></div>
       </div>
+
+      <details class="card account-card">
+        <summary class="account-summary">Look</summary>
+        <div class="account-content">
+          <button id="themeBtn" class="btn" type="button">Turn dark mode on</button>
+          <label class="field backup-field">
+            <span class="field-label">Text size</span>
+            <select id="fontSelect" class="input">
+              <option value="14">Small</option>
+              <option value="16" selected>Normal</option>
+              <option value="18">Large</option>
+              <option value="20">Extra large</option>
+            </select>
+          </label>
+        </div>
+      </details>
 
       <details class="card account-card">
         <summary class="account-summary">Backup and trash</summary>

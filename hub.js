@@ -6,12 +6,13 @@ import { openApp, closeApp } from "./bridge.js";
 import { watchSync } from "./progress.js";
 import { keepOffline, stopOffline } from "./offline.js";
 import { startBackup, dailyBackup } from "./backup-ui.js";
+import { startOrganize, showApps, setCategories } from "./organize.js";
+import { startSettings } from "./settings.js";
 
 const $ = (id) => document.getElementById(id);
 
 let uid = null;
 let stopWatching = null;
-let apps = [];
 let replaceId = null;
 let viewCount = 0; // goes up each time the viewer opens or closes
 
@@ -28,44 +29,6 @@ function fail(message, err) {
 
 function isHtmlFile(file) {
   return /\.html?$/i.test(file.name) || file.type === "text/html";
-}
-
-function makeElement(tag, className, text) {
-  const element = document.createElement(tag);
-  element.className = className;
-  if (text !== undefined) element.textContent = text;
-  return element;
-}
-
-function makeButton(className, text, onClick) {
-  const button = makeElement("button", className, text);
-  button.type = "button";
-  button.addEventListener("click", onClick);
-  return button;
-}
-
-function render() {
-  const list = $("hubList");
-  list.textContent = "";
-  if (apps.length === 0) {
-    list.appendChild(makeElement("div", "empty-state", "No apps yet. Tap + Add app."));
-    return;
-  }
-  for (const item of apps) {
-    const card = makeElement("div", "hub-item");
-
-    const open = makeButton("hub-open", undefined, () => openViewer(item));
-    open.appendChild(makeElement("span", "hub-name", item.name));
-    open.appendChild(makeElement("span", "hub-meta", item.category || "No category"));
-
-    const row = makeElement("div", "form-actions");
-    row.appendChild(makeButton("btn btn-small", "Replace file", () => chooseReplacement(item.id)));
-    row.appendChild(makeButton("btn btn-small btn-danger", "Move to trash", () => trash(item)));
-
-    card.appendChild(open);
-    card.appendChild(row);
-    list.appendChild(card);
-  }
 }
 
 function viewerMessage(text, type) {
@@ -202,18 +165,17 @@ watchAuth((user) => {
   if (stopWatching) stopWatching();
   stopWatching = null;
   uid = user ? user.uid : null;
-  apps = [];
   replaceId = null;
   stopOffline();
   hideViewer();
   closeForm();
   showStatus("", "");
-  $("hubList").textContent = "";
+  startOrganize(uid, { open: openViewer, replace: chooseReplacement, trash });
+  startSettings(uid, setCategories);
   startBackup(uid);
   if (!uid) return;
   stopWatching = watchApps(uid, (list) => {
-    apps = list;
-    render();
+    showApps(list);
     keepOffline(uid, list);
     dailyBackup();
   });
