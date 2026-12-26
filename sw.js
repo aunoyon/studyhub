@@ -1,4 +1,4 @@
-const CACHE_NAME = "studyhub-v1";
+const CACHE_NAME = "studyhub-v2";
 
 const APP_FILES = [
   "./",
@@ -8,7 +8,10 @@ const APP_FILES = [
   "./firebase.js",
   "./config.js",
   "./manifest.json",
-  "./icon.svg"
+  "./icon.svg",
+  "./hub.js",
+  "./store.js",
+  "./hub.css"
 ];
 
 const FIREBASE_SDK_FILES = [
@@ -21,7 +24,8 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     (async () => {
       const cache = await caches.open(CACHE_NAME);
-      await cache.addAll(APP_FILES);
+      // "reload" skips the browser's old copies, so new versions are saved
+      await cache.addAll(APP_FILES.map((url) => new Request(url, { cache: "reload" })));
 
       // Best-effort cache for Firebase SDK modules so offline reload works
       await Promise.allSettled(
@@ -93,7 +97,7 @@ self.addEventListener("fetch", (event) => {
     (async () => {
       const cache = await caches.open(CACHE_NAME);
       try {
-        const response = await fetch(request);
+        const response = await fetch(request, { cache: "no-cache" });
         if (response.ok && response.type === "basic") {
           cache.put(request, response.clone());
         }
@@ -115,3 +119,4 @@ self.addEventListener("fetch", (event) => {
     })()
   );
 });
+// END OF FILE: sw.js
