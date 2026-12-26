@@ -19,7 +19,18 @@ import {
   onSnapshot,
   query,
   orderBy,
-  serverTimestamp
+  serverTimestamp,
+  getDoc,
+  getDocFromCache,
+  getDocs,
+  getDocsFromServer,
+  getDocsFromCache,
+  setDoc,
+  deleteField,
+  Bytes,
+  waitForPendingWrites,
+  terminate,
+  clearIndexedDbPersistence
 } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
 import { firebaseConfig } from "./config.js";
 
@@ -96,3 +107,24 @@ export function updateNote(uid, noteId, title, text) {
 export function deleteNote(uid, noteId) {
   return deleteDoc(doc(db, "users", uid, "notes", noteId));
 }
+
+// Firestore tools used by the study app files
+export {
+  doc,
+  collection,
+  getDoc,
+  getDocFromCache,
+  getDocs,
+  getDocsFromServer,
+  getDocsFromCache,
+  setDoc,
+  updateDoc,
+  deleteDoc,
+  onSnapshot,
+  deleteField,
+  Bytes,
+  waitForPendingWrites,
+  terminate,
+  clearIndexedDbPersistence
+};
+// END OF FILE: firebase.js
