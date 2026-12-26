@@ -145,8 +145,7 @@ export function updateApp(uid, appId, fields) {
   );
 }
 
-export async function loadHtml(uid, appId) {
-  const info = (await getDoc(appRef(uid, appId))).data();
+async function readHtml(uid, appId, info) {
   if (!info) {
     throw new Error("This app was not found.");
   }
@@ -159,5 +158,16 @@ export async function loadHtml(uid, appId) {
     parts.push(snap.data().data.toUint8Array());
   }
   return gunzipText(parts);
+}
+
+// Uses the copy on this device first, so a weak internet does not slow it down.
+export async function loadHtml(uid, appId) {
+  const ref = appRef(uid, appId);
+  try {
+    return await readHtml(uid, appId, (await readCacheFirst(ref)).data());
+  } catch {
+    // The saved details may be old. Ask the server once.
+    return readHtml(uid, appId, (await getDoc(ref)).data());
+  }
 }
 // END OF FILE: store.js
