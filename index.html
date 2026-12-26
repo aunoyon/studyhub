@@ -14,18 +14,167 @@
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./hub.css">
   <script>
-    window.__hubLogs = [];
-    window.addEventListener("error", function (event) {
-      if (event && event.target && event.target !== window && event.target.src) {
-        var msg = "Could not load file: " + event.target.src;
-        window.__hubLogs.push({
-          text: "[" + new Date().toLocaleTimeString() + "] ERROR: " + msg,
-          isError: true
-        });
-        var errEl = document.getElementById("loadingErr");
-        if (errEl) errEl.textContent = msg;
+    (function () {
+      window.__hubLogs = [];
+      var RECOVER_KEY = "studyhub_auto_recover_ts";
+      var RECOVER_COOLDOWN_MS = 60000;
+      var recovering = false;
+      var pendingErr = "";
+
+      // Strip cache-busting query param after a recovery reload
+      try {
+        var curUrl = new URL(window.location.href);
+        if (curUrl.searchParams.has("_recover")) {
+          curUrl.searchParams.delete("_recover");
+          window.history.replaceState(null, "", curUrl.pathname + curUrl.search + curUrl.hash);
+        }
+      } catch (_) {}
+
+      function isStillLoading() {
+        var lv = document.getElementById("loadingView");
+        if (!lv) return document.readyState === "loading";
+        return !lv.classList.contains("hidden");
       }
-    }, true);
+
+      function pushBootLog(msg, isError) {
+        window.__hubLogs.push({
+          text: "[" + new Date().toLocaleTimeString() + "] " + (isError ? "ERROR: " : "") + msg,
+          isError: Boolean(isError)
+        });
+      }
+
+      function showBootMessage(msg) {
+        pendingErr = msg || "";
+        var errEl = document.getElementById("loadingErr");
+        if (errEl) errEl.textContent = pendingErr;
+      }
+
+      function showRecoveryControls() {
+        var box = document.getElementById("loadingRecovery");
+        if (box) box.classList.remove("hidden");
+      }
+
+      function canAutoRecover() {
+        if (!navigator.onLine) return false;
+        try {
+          var last = Number(sessionStorage.getItem(RECOVER_KEY) || 0);
+          return !last || (Date.now() - last) > RECOVER_COOLDOWN_MS;
+        } catch (_) {
+          return false;
+        }
+      }
+
+      async function recoverAppCache(isAuto) {
+        if (recovering) return;
+        recovering = true;
+        showBootMessage("Refreshing cached app files...");
+        pushBootLog((isAuto ? "Auto-recovery" : "Manual recovery") + ": clearing Service Worker and app cache", false);
+
+        try {
+          if (isAuto) {
+            try { sessionStorage.setItem(RECOVER_KEY, String(Date.now())); } catch (_) {}
+          }
+          if ("serviceWorker" in navigator) {
+            var regs = await navigator.serviceWorker.getRegistrations();
+            await Promise.all(regs.map(function (reg) { return reg.unregister(); }));
+          }
+          if ("caches" in window) {
+            var keys = await caches.keys();
+            await Promise.all(keys.map(function (key) { return caches.delete(key); }));
+          }
+        } catch (err) {
+          pushBootLog("Cache reset error: " + (err && err.message ? err.message : String(err)), true);
+        }
+
+        try {
+          var nextUrl = new URL(window.location.href);
+          nextUrl.searchParams.set("_recover", String(Date.now()));
+          window.location.replace(nextUrl.toString());
+        } catch (_) {
+          window.location.reload();
+        }
+      }
+
+      window.__studyhubRecover = function () {
+        recoverAppCache(false);
+      };
+
+      function scheduleAutoRecoverOnError() {
+        setTimeout(function () {
+          if (!isStillLoading()) return;
+          showRecoveryControls();
+          if (canAutoRecover()) {
+            recoverAppCache(true);
+          }
+        }, 1500);
+      }
+
+      window.addEventListener("error", function (event) {
+        var msg = "";
+        var isResource = event && event.target && event.target !== window;
+        if (isResource) {
+          var src = event.target.src || event.target.href || "";
+          if (!src) return;
+          // Ignore non-critical icon/image load failures
+          if (event.target.tagName === "IMG") return;
+          msg = "Could not load file: " + src;
+        } else if (event && event.message) {
+          msg = "Startup error: " + event.message;
+        } else {
+          return;
+        }
+        pushBootLog(msg, true);
+        if (isStillLoading()) {
+          showBootMessage(msg);
+          scheduleAutoRecoverOnError();
+        }
+      }, true);
+
+      window.addEventListener("unhandledrejection", function (event) {
+        if (!isStillLoading()) return;
+        var reason = event && event.reason;
+        var msg = "Startup error: " + (reason && reason.message ? reason.message : String(reason || "Unknown error"));
+        pushBootLog(msg, true);
+        showBootMessage(msg);
+        scheduleAutoRecoverOnError();
+      });
+
+      document.addEventListener("DOMContentLoaded", function () {
+        if (pendingErr) showBootMessage(pendingErr);
+        var btn = document.getElementById("resetCacheBtn");
+        if (btn) {
+          btn.addEventListener("click", function () {
+            recoverAppCache(false);
+          });
+        }
+        // Watchdog: if still stuck on loading screen after 8s, recover once online or show manual reset
+        setTimeout(async function () {
+          if (!isStillLoading()) return;
+          showRecoveryControls();
+          if (!navigator.onLine) {
+            showBootMessage("Offline startup stalled. Reconnect to refresh app files.");
+            return;
+          }
+          var hasSwOrCache = false;
+          try {
+            if ("serviceWorker" in navigator) {
+              var regs = await navigator.serviceWorker.getRegistrations();
+              if (regs.length > 0) hasSwOrCache = true;
+            }
+            if (!hasSwOrCache && "caches" in window) {
+              var keys = await caches.keys();
+              if (keys.length > 0) hasSwOrCache = true;
+            }
+          } catch (_) {}
+
+          if (hasSwOrCache && canAutoRecover()) {
+            recoverAppCache(true);
+          } else if (!pendingErr) {
+            showBootMessage("Loading is taking longer than expected. Tap below to reset the app cache.");
+          }
+        }, 8000);
+      });
+    })();
   </script>
 </head>
 <body>
@@ -62,6 +211,9 @@
       <h2>StudyHub OS</h2>
       <p class="muted">Loading your offline-first BCS Command Center...</p>
       <p id="loadingErr" class="status-msg error"></p>
+      <div id="loadingRecovery" class="btn-row hidden" style="justify-content:center; margin-top:12px;">
+        <button id="resetCacheBtn" class="btn btn-primary btn-small" type="button">Reset App Cache &amp; Reload</button>
+      </div>
     </section>
 
     <!-- Login View -->
