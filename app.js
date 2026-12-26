@@ -12,6 +12,7 @@ const loadingView = document.getElementById("loadingView");
 const loginView = document.getElementById("loginView");
 const homeView = document.getElementById("homeView");
 
+const installBtn = document.getElementById("installBtn");
 const signInBtn = document.getElementById("signInBtn");
 const signOutBtn = document.getElementById("signOutBtn");
 const copyUidBtn = document.getElementById("copyUidBtn");
@@ -50,6 +51,7 @@ let currentNotes = [];
 let editingNoteId = null;
 let lastMeta = null;
 let hasNotesError = false;
+let deferredInstallPrompt = null;
 
 function formatTime() {
   return new Date().toLocaleTimeString();
@@ -363,6 +365,68 @@ window.addEventListener("offline", () => {
   updateSyncStatus();
   addLog("You are offline — notes will save on this device and sync later", null, false);
 });
+
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+  if (installBtn) {
+    installBtn.classList.remove("hidden");
+  }
+  addLog("Study Hub is ready to install on this device", null, false);
+});
+
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  if (installBtn) {
+    installBtn.classList.add("hidden");
+  }
+  addLog("Study Hub was installed as an app", null, false);
+});
+
+if (installBtn) {
+  installBtn.addEventListener("click", async () => {
+    if (!deferredInstallPrompt) return;
+    installBtn.disabled = true;
+    try {
+      await deferredInstallPrompt.prompt();
+      const choice = await deferredInstallPrompt.userChoice;
+      if (choice && choice.outcome) {
+        addLog(`Install prompt choice: ${choice.outcome}`, null, false);
+      }
+    } catch (err) {
+      addLog("Could not open install prompt", err, true);
+    } finally {
+      deferredInstallPrompt = null;
+      installBtn.classList.add("hidden");
+      installBtn.disabled = false;
+    }
+  });
+}
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker
+      .register("./sw.js", { scope: "./" })
+      .then((registration) => {
+        addLog("Offline app support enabled", null, false);
+        registration.addEventListener("updatefound", () => {
+          const newWorker = registration.installing;
+          if (!newWorker) return;
+          newWorker.addEventListener("statechange", () => {
+            if (
+              newWorker.state === "installed" &&
+              navigator.serviceWorker.controller
+            ) {
+              addLog("App update downloaded — refresh to use the latest version", null, false);
+            }
+          });
+        });
+      })
+      .catch((err) => {
+        addLog("Could not enable offline app support (service worker)", err, true);
+      });
+  });
+}
 
 logBtn.addEventListener("click", () => {
   updateLogUI();
