@@ -1,4 +1,4 @@
-// store.js - keeps study HTML mini-app files in Firestore with gzip chunking
+// store.js - keeps the study app files in Firestore
 import {
   db, collection, doc, getDoc, getDocFromCache,
   setDoc, updateDoc, deleteDoc, onSnapshot, Bytes
@@ -19,6 +19,7 @@ function chunkRef(uid, appId, ver, i) {
   return doc(db, "users", uid, "apps", appId, "chunks", ver + "_" + i);
 }
 
+// Never wait for a write: offline it does not finish until internet returns.
 function send(promise, message) {
   promise.catch((err) => addLog(message, err, true));
 }
@@ -33,6 +34,7 @@ async function gunzipText(parts) {
   return new Response(stream).text();
 }
 
+// Reads the chosen file and turns it into compressed pieces.
 async function packFile(file) {
   let bytes;
   try {
@@ -66,11 +68,12 @@ async function readCacheFirst(ref) {
     const cached = await getDocFromCache(ref);
     if (cached.exists()) return cached;
   } catch {
-    // Not cached yet
+    // Not on this device yet. Ask the server below.
   }
   return getDoc(ref);
 }
 
+// Calls callback with the visible apps every time the list changes.
 export function watchApps(uid, callback) {
   return onSnapshot(
     appsCollection(uid),
@@ -78,25 +81,25 @@ export function watchApps(uid, callback) {
       const apps = snapshot.docs
         .map((item) => ({ id: item.id, ...item.data() }))
         .filter((item) => !item.deleted)
-        .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || (a.order || 0) - (b.order || 0));
+        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.order - b.order);
       callback(apps);
     },
     (err) => addLog("Could not load your app list", err, true)
   );
 }
 
-export async function addApp(uid, file, name, category = "", folderId = "") {
+export async function addApp(uid, file, name, category) {
   const { pieces, size } = await packFile(file);
   const ref = doc(appsCollection(uid));
   const now = Date.now();
   const ver = now.toString(36);
 
+  // Pieces first, app document last.
   writeChunks(uid, ref.id, ver, pieces);
   send(
     setDoc(ref, {
       name,
       category,
-      folderId: folderId || "",
       pinned: false,
       order: now,
       ver,
@@ -112,8 +115,7 @@ export async function addApp(uid, file, name, category = "", folderId = "") {
 
 export async function replaceApp(uid, appId, file) {
   const { pieces, size } = await packFile(file);
-  const snap = await readCacheFirst(appRef(uid, appId));
-  const old = snap.data();
+  const old = (await readCacheFirst(appRef(uid, appId))).data();
   if (!old) {
     throw new Error("This app was not found. Reload the page and try again.");
   }
@@ -130,11 +132,12 @@ export async function replaceApp(uid, appId, file) {
     }),
     "Could not replace the app file"
   );
-  for (let i = 0; i < (old.chunkCount || 0); i++) {
+  for (let i = 0; i < old.chunkCount; i++) {
     send(deleteDoc(chunkRef(uid, appId, old.ver, i)), "Could not remove the old app file");
   }
 }
 
+// Used for trash, rename, pin and order.
 export function updateApp(uid, appId, fields) {
   send(
     updateDoc(appRef(uid, appId), { ...fields, updatedAtMs: Date.now() }),
@@ -143,7 +146,9 @@ export function updateApp(uid, appId, fields) {
 }
 
 async function readHtml(uid, appId, info) {
-  if (!info) throw new Error("This app was not found.");
+  if (!info) {
+    throw new Error("This app was not found.");
+  }
   const parts = [];
   for (let i = 0; i < info.chunkCount; i++) {
     const snap = await readCacheFirst(chunkRef(uid, appId, info.ver, i));
@@ -155,11 +160,14 @@ async function readHtml(uid, appId, info) {
   return gunzipText(parts);
 }
 
+// Uses the copy on this device first, so a weak internet does not slow it down.
 export async function loadHtml(uid, appId) {
   const ref = appRef(uid, appId);
   try {
     return await readHtml(uid, appId, (await readCacheFirst(ref)).data());
   } catch {
+    // The saved details may be old. Ask the server once.
     return readHtml(uid, appId, (await getDoc(ref)).data());
   }
 }
+// END OF FILE: store.js

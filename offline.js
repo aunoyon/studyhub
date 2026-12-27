@@ -1,16 +1,15 @@
-// offline.js - downloads apps & progress in background for offline use + requests persistent storage
+// offline.js - downloads every app and its progress, for use without internet
 import { db, collection, getDocsFromServer } from "./firebase.js";
 import { loadHtml } from "./store.js";
 import { addLog } from "./app.js";
 
-const WAIT_MS = 30000;
+const WAIT_MS = 30000; // one stuck app must not block the others
 
 let uid = null;
 let apps = [];
 let running = false;
 let askedToKeep = false;
-let storagePersisted = null;
-const done = new Set();
+const done = new Set(); // downloaded since Study Hub was opened
 
 function withTimeout(promise, ms) {
   return new Promise((resolve, reject) => {
@@ -19,28 +18,23 @@ function withTimeout(promise, ms) {
   });
 }
 
-export function askToKeepData() {
+// Asks the browser not to delete the saved data when space is low.
+function askToKeepData() {
   if (askedToKeep || !navigator.storage || !navigator.storage.persist) return;
   askedToKeep = true;
-  navigator.storage.persist().then(
-    (granted) => {
-      storagePersisted = Boolean(granted);
-      addLog(granted ? "Browser granted persistent offline storage" : "Browser using standard offline storage", null, false);
-    },
-    (err) => addLog("Could not ask browser to keep offline data", err, true)
-  );
-}
-
-export function getStorageStatus() {
-  return storagePersisted;
+  navigator.storage.persist().catch((err) => {
+    addLog("Could not ask the browser to keep offline data", err, true);
+  });
 }
 
 async function download(user, item) {
   const kv = collection(db, "users", user, "apps", item.id, "kv");
   await withTimeout(Promise.all([loadHtml(user, item.id), getDocsFromServer(kv)]), WAIT_MS);
+  // Only reached when BOTH worked.
   localStorage.setItem("hub_loaded_" + user + "_" + item.id, "1");
 }
 
+// One app at a time, in the background.
 async function run() {
   if (running) return;
   running = true;
@@ -58,17 +52,18 @@ async function run() {
         count += 1;
       } catch (err) {
         failed.add(mark(next));
-        addLog('Could not download "' + next.name + '" for offline use', err, true);
+        addLog("Could not download \"" + next.name + "\" for offline use", err, true);
       }
     }
   } finally {
     running = false;
   }
   if (count > 0 && failed.size === 0) {
-    addLog("Study apps are cached for offline use", null, false);
+    addLog("Apps are ready for offline use", null, false);
   }
 }
 
+// Call every time the app list changes.
 export function keepOffline(userId, list) {
   if (userId !== uid) done.clear();
   uid = userId;
@@ -83,7 +78,9 @@ export function stopOffline() {
   done.clear();
 }
 
+// Back online: get the newest progress again.
 window.addEventListener("online", () => {
   done.clear();
   run();
 });
+// END OF FILE: offline.js

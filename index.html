@@ -1,924 +1,206 @@
 <!doctype html>
-<html lang="en" data-theme="light">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>StudyHub OS — BCS Command Center</title>
-  <meta name="theme-color" content="#1d4ed8">
+  <title>Study Hub</title>
+  <meta name="theme-color" content="#1a56db">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="StudyHub OS">
+  <meta name="apple-mobile-web-app-title" content="Study Hub">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
   <link rel="stylesheet" href="./style.css">
   <link rel="stylesheet" href="./hub.css">
   <script>
-    (function () {
-      window.__hubLogs = [];
-      var RECOVER_KEY = "studyhub_auto_recover_ts";
-      var RECOVER_COOLDOWN_MS = 60000;
-      var recovering = false;
-      var pendingErr = "";
-
-      // Strip cache-busting query param after a recovery reload
-      try {
-        var curUrl = new URL(window.location.href);
-        if (curUrl.searchParams.has("_recover")) {
-          curUrl.searchParams.delete("_recover");
-          window.history.replaceState(null, "", curUrl.pathname + curUrl.search + curUrl.hash);
-        }
-      } catch (_) {}
-
-      function isStillLoading() {
-        var lv = document.getElementById("loadingView");
-        if (!lv) return document.readyState === "loading";
-        return !lv.classList.contains("hidden");
-      }
-
-      function pushBootLog(msg, isError) {
+    window.__hubLogs = [];
+    window.addEventListener("error", function (event) {
+      if (event && event.target && event.target !== window && event.target.src) {
+        var msg = "Could not load file: " + event.target.src;
         window.__hubLogs.push({
-          text: "[" + new Date().toLocaleTimeString() + "] " + (isError ? "ERROR: " : "") + msg,
-          isError: Boolean(isError)
+          text: "[" + new Date().toLocaleTimeString() + "] ERROR: " + msg,
+          isError: true
         });
-      }
-
-      function showBootMessage(msg) {
-        pendingErr = msg || "";
         var errEl = document.getElementById("loadingErr");
-        if (errEl) errEl.textContent = pendingErr;
-      }
-
-      function showRecoveryControls() {
-        var box = document.getElementById("loadingRecovery");
-        if (box) box.classList.remove("hidden");
-      }
-
-      function canAutoRecover() {
-        if (!navigator.onLine) return false;
-        try {
-          var last = Number(sessionStorage.getItem(RECOVER_KEY) || 0);
-          return !last || (Date.now() - last) > RECOVER_COOLDOWN_MS;
-        } catch (_) {
-          return false;
+        if (errEl) {
+          errEl.textContent = msg;
         }
       }
-
-      async function recoverAppCache(isAuto) {
-        if (recovering) return;
-        recovering = true;
-        showBootMessage("Refreshing cached app files...");
-        pushBootLog((isAuto ? "Auto-recovery" : "Manual recovery") + ": clearing Service Worker and app cache", false);
-
-        try {
-          if (isAuto) {
-            try { sessionStorage.setItem(RECOVER_KEY, String(Date.now())); } catch (_) {}
-          }
-          if ("serviceWorker" in navigator) {
-            var regs = await navigator.serviceWorker.getRegistrations();
-            await Promise.all(regs.map(function (reg) { return reg.unregister(); }));
-          }
-          if ("caches" in window) {
-            var keys = await caches.keys();
-            await Promise.all(keys.map(function (key) { return caches.delete(key); }));
-          }
-        } catch (err) {
-          pushBootLog("Cache reset error: " + (err && err.message ? err.message : String(err)), true);
-        }
-
-        try {
-          var nextUrl = new URL(window.location.href);
-          nextUrl.searchParams.set("_recover", String(Date.now()));
-          window.location.replace(nextUrl.toString());
-        } catch (_) {
-          window.location.reload();
-        }
-      }
-
-      window.__studyhubRecover = function () {
-        recoverAppCache(false);
-      };
-
-      function scheduleAutoRecoverOnError() {
-        setTimeout(function () {
-          if (!isStillLoading()) return;
-          showRecoveryControls();
-          if (canAutoRecover()) {
-            recoverAppCache(true);
-          }
-        }, 1500);
-      }
-
-      window.addEventListener("error", function (event) {
-        var msg = "";
-        var isResource = event && event.target && event.target !== window;
-        if (isResource) {
-          var src = event.target.src || event.target.href || "";
-          if (!src) return;
-          // Ignore non-critical icon/image load failures
-          if (event.target.tagName === "IMG") return;
-          msg = "Could not load file: " + src;
-        } else if (event && event.message) {
-          msg = "Startup error: " + event.message;
-        } else {
-          return;
-        }
-        pushBootLog(msg, true);
-        if (isStillLoading()) {
-          showBootMessage(msg);
-          scheduleAutoRecoverOnError();
-        }
-      }, true);
-
-      window.addEventListener("unhandledrejection", function (event) {
-        if (!isStillLoading()) return;
-        var reason = event && event.reason;
-        var msg = "Startup error: " + (reason && reason.message ? reason.message : String(reason || "Unknown error"));
-        pushBootLog(msg, true);
-        showBootMessage(msg);
-        scheduleAutoRecoverOnError();
-      });
-
-      document.addEventListener("DOMContentLoaded", function () {
-        if (pendingErr) showBootMessage(pendingErr);
-        var btn = document.getElementById("resetCacheBtn");
-        if (btn) {
-          btn.addEventListener("click", function () {
-            recoverAppCache(false);
-          });
-        }
-        // Watchdog: if still stuck on loading screen after 8s, recover once online or show manual reset
-        setTimeout(async function () {
-          if (!isStillLoading()) return;
-          showRecoveryControls();
-          if (!navigator.onLine) {
-            showBootMessage("Offline startup stalled. Reconnect to refresh app files.");
-            return;
-          }
-          var hasSwOrCache = false;
-          try {
-            if ("serviceWorker" in navigator) {
-              var regs = await navigator.serviceWorker.getRegistrations();
-              if (regs.length > 0) hasSwOrCache = true;
-            }
-            if (!hasSwOrCache && "caches" in window) {
-              var keys = await caches.keys();
-              if (keys.length > 0) hasSwOrCache = true;
-            }
-          } catch (_) {}
-
-          if (hasSwOrCache && canAutoRecover()) {
-            recoverAppCache(true);
-          } else if (!pendingErr) {
-            showBootMessage("Loading is taking longer than expected. Tap below to reset the app cache.");
-          }
-        }, 8000);
-      });
-    })();
+    }, true);
   </script>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand-wrap">
-      <img src="./icon.svg" alt="" class="brand-logo">
-      <h1 class="brand" data-i18n="appTitle">StudyHub OS</h1>
-    </div>
-    <div class="topbar-actions">
-      <span id="syncStatus" class="sync-pill">Connecting...</span>
-      <button id="quickThemeBtn" class="btn btn-icon" type="button" title="Switch theme">📖</button>
-      <button id="installBtn" class="btn btn-primary btn-small hidden" type="button">Install</button>
+    <h1 class="brand">Study Hub</h1>
+    <div style="display: flex; align-items: center; gap: 8px;">
+      <button id="installBtn" class="btn btn-primary btn-small hidden" type="button">
+        Install
+      </button>
       <button id="logBtn" class="btn btn-small" type="button">
         Log <span id="logBadge" class="badge hidden">0</span>
       </button>
     </div>
   </header>
 
-  <!-- Primary OS Navigation (visible after sign-in) -->
-  <nav id="osNav" class="os-nav hidden" aria-label="StudyHub OS sections">
-    <button class="nav-tab active" type="button" data-tab="today">🎯 <span data-i18n="navToday">Today</span></button>
-    <button class="nav-tab" type="button" data-tab="shelf">📚 <span data-i18n="navShelf">Bookshelf</span></button>
-    <button class="nav-tab" type="button" data-tab="apps">🧩 <span data-i18n="navApps">Mini-Apps</span></button>
-    <button class="nav-tab" type="button" data-tab="syllabus">🗺️ <span data-i18n="navSyllabus">BCS Syllabus</span></button>
-    <button class="nav-tab" type="button" data-tab="notes">📝 <span data-i18n="navNotes">Recall Notes</span></button>
-    <button class="nav-tab" type="button" data-tab="vault">🧠 <span data-i18n="navVault">Mistakes &amp; Vocab</span></button>
-    <button class="nav-tab" type="button" data-tab="exam">⏱️ <span data-i18n="navExam">Exam Sim</span></button>
-    <button class="nav-tab" type="button" data-tab="settings">⚙️ <span data-i18n="navSettings">Vault &amp; Settings</span></button>
-  </nav>
-
   <main class="container">
-    <!-- Loading View -->
     <section id="loadingView" class="card center-card">
-      <h2>StudyHub OS</h2>
-      <p class="muted">Loading your offline-first BCS Command Center...</p>
+      <h2>Study Hub</h2>
+      <p class="muted">Checking sign-in status...</p>
       <p id="loadingErr" class="status-msg error"></p>
-      <div id="loadingRecovery" class="btn-row hidden" style="justify-content:center; margin-top:12px;">
-        <button id="resetCacheBtn" class="btn btn-primary btn-small" type="button">Reset App Cache &amp; Reload</button>
-      </div>
     </section>
 
-    <!-- Login View -->
     <section id="loginView" class="card center-card hidden">
-      <h2>StudyHub OS — BCS Command Center</h2>
-      <p class="muted">Sign in with Google to sync your bookshelf, syllabus, active recall notes, mistake notebook, exam logs, and HTML mini-apps across devices.</p>
-      <button id="signInBtn" class="btn btn-primary" type="button">Sign in with Google</button>
+      <h2>Welcome to Study Hub</h2>
+      <p class="muted">Sign in with your Google account to save and sync your study apps and syllabus.</p>
+      <button id="signInBtn" class="btn btn-primary" type="button">
+        Sign in with Google
+      </button>
       <p id="authStatus" class="status-msg"></p>
     </section>
 
-    <!-- Authenticated OS Workspace -->
     <section id="homeView" class="stack hidden">
-      <div id="exportReminder" class="banner warn hidden"></div>
-
-      <!-- TAB 1: TODAY / COMMAND CENTER -->
-      <div id="tab-today" class="tab-panel stack">
-        <div id="todayBanner" class="banner hidden"></div>
-
-        <div class="grid-4">
-          <div class="stat-tile">
-            <div class="stat-label" data-i18n="statToday">Today's Study</div>
-            <div id="todayStudyVal" class="stat-value">0h 0m</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-label" data-i18n="statStreak">MVD Streak</div>
-            <div id="todayStreak" class="stat-value">0d</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-label" data-i18n="statDue">Due Reviews</div>
-            <div id="todayDueCount" class="stat-value">0</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-label" data-i18n="statSyllabus">Syllabus Mastery</div>
-            <div id="todaySyllabusPct" class="stat-value">0%</div>
-          </div>
+      <div class="card">
+        <div class="section-header">
+          <h2>My Study Apps</h2>
+          <button id="hubAddBtn" class="btn btn-primary btn-small" type="button">+ Add app</button>
         </div>
 
-        <div class="card">
-          <div class="section-header">
-            <h2 data-i18n="dailyGoalHeading">Daily Study Goal</h2>
-            <span id="todayGoalText" class="small-meta">0 / 360 min</span>
+        <form id="hubForm" class="hub-form hidden">
+          <label class="field">
+            <span class="field-label">App file (.html)</span>
+            <input id="hubFile" class="input" type="file" accept=".html,.htm,text/html">
+          </label>
+
+          <label class="field">
+            <span class="field-label">Name</span>
+            <input id="hubName" class="input" type="text" placeholder="e.g., Biology quiz" autocomplete="off">
+          </label>
+
+          <label class="field">
+            <span class="field-label">Category</span>
+            <input id="hubCategory" class="input" type="text" placeholder="e.g., Science" autocomplete="off" list="catList">
+            <datalist id="catList"></datalist>
+          </label>
+
+          <div class="form-actions">
+            <button id="hubSaveBtn" class="btn btn-primary" type="submit">Add</button>
+            <button id="hubCancelBtn" class="btn" type="button">Cancel</button>
           </div>
-          <div class="progress-track">
-            <div id="todayGoalBar" class="progress-fill" style="width: 0%;"></div>
-          </div>
-          <p id="todayMvdNote" class="small-meta" style="margin: 8px 0 0;"></p>
+        </form>
+
+        <input id="hubReplaceFile" class="hidden" type="file" accept=".html,.htm,text/html">
+        <p id="hubStatus" class="status-msg" aria-live="polite"></p>
+        <div class="hub-tools">
+          <input id="hubSearch" class="input" type="search" placeholder="Search apps" aria-label="Search apps">
+          <select id="hubFilter" class="input" aria-label="Show category"></select>
         </div>
+        <p id="hubHint" class="hub-meta"></p>
+        <div id="hubList" class="hub-list"></div>
 
-        <div class="grid-2">
-          <!-- Focus Timer -->
-          <div class="card">
-            <div class="section-header">
-              <h2>Focus Timer</h2>
-              <select id="timerModeSelect" class="input" style="width: auto; min-height: 34px; padding: 4px 10px;">
-                <option value="25">Pomodoro 25m</option>
-                <option value="50">Deep Work 50m</option>
-                <option value="stopwatch">Stopwatch</option>
-              </select>
-            </div>
-            <div id="timerDisplay" class="timer-face">25:00</div>
-            <label class="field" style="margin-bottom: 10px;">
-              <span class="field-label">Subject</span>
-              <select id="timerSubjectSelect" class="input"></select>
-            </label>
-            <div class="form-actions" style="justify-content: center;">
-              <button id="timerStartBtn" class="btn btn-primary btn-small" type="button">Start</button>
-              <button id="timerPauseBtn" class="btn btn-small" type="button" disabled>Pause</button>
-              <button id="timerSaveBtn" class="btn btn-success btn-small" type="button">Log Session</button>
-              <button id="timerResetBtn" class="btn btn-small" type="button">Reset</button>
-            </div>
-          </div>
-
-          <!-- Quick Manual Log -->
-          <div class="card">
-            <div class="section-header">
-              <h2>Quick Study Log</h2>
-            </div>
-            <form id="quickLogForm" class="form-stack">
-              <div class="grid-2">
-                <label class="field">
-                  <span class="field-label">Minutes</span>
-                  <input id="quickLogMins" class="input" type="number" min="5" max="960" value="45" required>
-                </label>
-                <label class="field">
-                  <span class="field-label">Subject</span>
-                  <select id="quickLogSubject" class="input"></select>
-                </label>
-              </div>
-              <label class="field">
-                <span class="field-label">What did you study?</span>
-                <input id="quickLogNote" class="input" type="text" placeholder="e.g., Constitution Art 1–26 + 30 MCQs" autocomplete="off">
-              </label>
-              <button class="btn btn-primary" type="submit">+ Add Study Block</button>
-            </form>
-          </div>
-        </div>
-
-        <div class="grid-2">
-          <!-- 7-Day Study Chart -->
-          <div class="card">
-            <div class="section-header">
-              <h2>Last 7 Days</h2>
-              <span class="small-meta">Green = Minimum Viable Day met</span>
-            </div>
-            <div id="weekChart" class="week-chart"></div>
-          </div>
-
-          <!-- Spaced Repetition Due Queue -->
-          <div class="card">
-            <div class="section-header">
-              <h2>Due for Review Today</h2>
-              <button id="jumpVaultBtn" class="btn btn-small" type="button">Open Vault</button>
-            </div>
-            <div id="dueQueueList" class="item-list"></div>
-          </div>
-        </div>
-
-        <div class="card">
-          <div class="section-header">
-            <h2>Recent Study Sessions</h2>
-          </div>
-          <div id="recentSessionsList" class="item-list"></div>
-        </div>
-      </div>
-
-      <!-- TAB 2: BOOKSHELF & FOLDERS -->
-      <div id="tab-shelf" class="tab-panel stack hidden">
-        <div class="card">
-          <div class="section-header">
-            <h2>Subject Folders</h2>
-            <button id="addFolderBtn" class="btn btn-small btn-primary" type="button">+ New Folder</button>
-          </div>
-          <form id="folderForm" class="hub-form hidden">
-            <div class="grid-2">
-              <label class="field">
-                <span class="field-label">Icon (emoji)</span>
-                <input id="folderIcon" class="input" type="text" value="📂" maxlength="4">
-              </label>
-              <label class="field">
-                <span class="field-label">Folder Name</span>
-                <input id="folderNameInput" class="input" type="text" placeholder="e.g., 51st BCS Current Affairs" required>
-              </label>
-            </div>
-            <div class="form-actions">
-              <button id="saveFolderBtn" class="btn btn-primary btn-small" type="submit">Save Folder</button>
-              <button id="cancelFolderBtn" class="btn btn-small" type="button">Cancel</button>
-            </div>
-          </form>
-          <div id="folderStrip" class="chip-strip" style="margin-top: 10px;"></div>
-          <p class="small-meta" style="margin: 8px 0 0;">Selecting a folder filters Bookshelf, Mini-Apps, and Notes.</p>
-        </div>
-
-        <div class="card">
-          <div class="section-header">
-            <h2>My BCS Bookshelf</h2>
-            <button id="addBookBtn" class="btn btn-primary btn-small" type="button">+ Add Book</button>
-          </div>
-
-          <form id="bookForm" class="hub-form hidden">
-            <div class="grid-2">
-              <label class="field">
-                <span class="field-label">Book Title</span>
-                <input id="bookTitle" class="input" type="text" placeholder="e.g., MP3 Bangladesh Affairs" required>
-              </label>
-              <label class="field">
-                <span class="field-label">Author / Publisher</span>
-                <input id="bookAuthor" class="input" type="text" placeholder="e.g., George's / NCTB">
-              </label>
-            </div>
-            <div class="grid-3">
-              <label class="field">
-                <span class="field-label">Folder</span>
-                <select id="bookFolder" class="input"></select>
-              </label>
-              <label class="field">
-                <span class="field-label">Total Pages</span>
-                <input id="bookTotalPages" class="input" type="number" min="1" value="300" required>
-              </label>
-              <label class="field">
-                <span class="field-label">Current Page</span>
-                <input id="bookCurrentPage" class="input" type="number" min="0" value="0">
-              </label>
-            </div>
-            <div class="grid-2">
-              <label class="field">
-                <span class="field-label">Priority</span>
-                <select id="bookPriority" class="input">
-                  <option value="core">Core Book</option>
-                  <option value="reference">Reference</option>
-                </select>
-              </label>
-              <label class="field">
-                <span class="field-label">Notes / Edition</span>
-                <input id="bookNotes" class="input" type="text" placeholder="Key chapters or edition notes">
-              </label>
-            </div>
-            <div class="form-actions">
-              <button id="saveBookBtn" class="btn btn-primary btn-small" type="submit">Save Book</button>
-              <button id="cancelBookBtn" class="btn btn-small" type="button">Cancel</button>
-            </div>
-          </form>
-
-          <div class="hub-tools">
-            <input id="bookSearch" class="input" type="search" placeholder="Search books...">
-            <select id="bookFilterStatus" class="input">
-              <option value="all">All statuses</option>
-              <option value="reading">Reading</option>
-              <option value="planned">Planned</option>
-              <option value="completed">Completed</option>
-            </select>
-          </div>
-          <div id="booksList" class="item-list"></div>
-        </div>
-      </div>
-
-      <!-- TAB 3: HTML MINI-APPS VAULT (hub.js + organize.js + store.js + bridge.js + progress.js) -->
-      <div id="tab-apps" class="tab-panel stack hidden">
-        <div class="card">
-          <div class="section-header">
-            <h2>My Study Mini-Apps (.html)</h2>
-            <button id="hubAddBtn" class="btn btn-primary btn-small" type="button">+ Add app</button>
-          </div>
-
-          <form id="hubForm" class="hub-form hidden">
-            <label class="field">
-              <span class="field-label">App file (.html)</span>
-              <input id="hubFile" class="input" type="file" accept=".html,.htm,text/html">
-            </label>
-            <div class="grid-2">
-              <label class="field">
-                <span class="field-label">Name</span>
-                <input id="hubName" class="input" type="text" placeholder="e.g., BCS Constitution Drill" autocomplete="off">
-              </label>
-              <label class="field">
-                <span class="field-label">Category</span>
-                <input id="hubCategory" class="input" type="text" placeholder="e.g., Bangladesh Affairs" autocomplete="off" list="catList">
-                <datalist id="catList"></datalist>
-              </label>
-            </div>
-            <label class="field">
-              <span class="field-label">Folder</span>
-              <select id="hubFolder" class="input"></select>
-            </label>
-            <div class="form-actions">
-              <button id="hubSaveBtn" class="btn btn-primary" type="submit">Upload &amp; Save</button>
-              <button id="hubCancelBtn" class="btn" type="button">Cancel</button>
-            </div>
-          </form>
-
-          <input id="hubReplaceFile" class="hidden" type="file" accept=".html,.htm,text/html">
-          <p id="hubStatus" class="status-msg" aria-live="polite"></p>
-          <div class="hub-tools">
-            <input id="hubSearch" class="input" type="search" placeholder="Search mini-apps..." aria-label="Search apps">
-            <select id="hubFilter" class="input" aria-label="Filter category"></select>
-          </div>
-          <p id="hubHint" class="hub-meta"></p>
-          <div id="hubList" class="hub-list"></div>
-
-          <details class="hub-more" style="margin-top: 12px;">
-            <summary>Manage Categories</summary>
-            <div class="grid-2">
-              <div>
-                <label class="field">
-                  <span class="field-label">New category</span>
-                  <input id="catName" class="input" type="text" autocomplete="off" placeholder="Category name">
-                </label>
-                <div class="btn-row"><button id="catAddBtn" class="btn btn-small" type="button">Add category</button></div>
-              </div>
-              <div>
-                <label class="field">
-                  <span class="field-label">Rename category</span>
-                  <select id="catSelect" class="input"></select>
-                </label>
-                <label class="field">
-                  <span class="field-label">New name</span>
-                  <input id="catNewName" class="input" type="text" autocomplete="off" placeholder="Updated name">
-                </label>
-                <div class="btn-row"><button id="catRenameBtn" class="btn btn-small" type="button">Rename</button></div>
-              </div>
-            </div>
-            <p id="catStatus" class="status-msg" aria-live="polite"></p>
-          </details>
-        </div>
-      </div>
-
-      <!-- TAB 4: BCS SYLLABUS & 5-YEAR ROADMAP -->
-      <div id="tab-syllabus" class="tab-panel stack hidden">
-        <div class="card">
-          <div class="section-header">
-            <h2>BCS Syllabus Tracker (50th/51st Updated Marks)</h2>
-            <span id="syllabusOverallText" class="tag-pill primary">0% Mastered</span>
-          </div>
-          <p class="small-meta" style="margin: 0 0 8px;">Preliminary 200 Marks (Bangla 30 · English 30 · BD 25 · Intl 25 · Math 20 · Mental 15 · Science 15 · ICT 15 · Ethics 15 · Geo 10) + Written 900 Marks</p>
-          <div class="progress-track">
-            <div id="syllabusOverallBar" class="progress-fill success" style="width: 0%;"></div>
-          </div>
-          <div class="hub-tools">
-            <input id="syllabusSearch" class="input" type="search" placeholder="Search topic or subject...">
-            <select id="syllabusFilterStatus" class="input">
-              <option value="all">All topics</option>
-              <option value="todo">Not started</option>
-              <option value="learning">Learning</option>
-              <option value="revised">Revised</option>
-              <option value="mastered">Mastered</option>
-            </select>
-          </div>
-          <div id="syllabusList" class="item-list"></div>
-        </div>
-
-        <div class="card">
-          <div class="section-header">
-            <h2>Long-Term BCS Roadmap</h2>
-            <button id="addMilestoneBtn" class="btn btn-small" type="button">+ Add Milestone</button>
-          </div>
-          <div id="roadmapList" class="item-list"></div>
-        </div>
-      </div>
-
-      <!-- TAB 5: ACTIVE RECALL & CORNELL NOTES -->
-      <div id="tab-notes" class="tab-panel stack hidden">
-        <div class="card">
-          <div class="section-header">
-            <h2>Active Recall &amp; Study Notes</h2>
-            <span id="notesCount" class="small-meta"></span>
-          </div>
-
-          <form id="noteForm" class="form-stack">
-            <div class="grid-2">
-              <label class="field">
-                <span class="field-label">Title</span>
-                <input id="noteTitle" class="input" type="text" placeholder="e.g., Bangladesh Constitution Amendments" autocomplete="off">
-              </label>
-              <label class="field">
-                <span class="field-label">Vault Type</span>
-                <select id="noteVaultType" class="input">
-                  <option value="general">General Note</option>
-                  <option value="cornell">Cornell Active Recall</option>
-                  <option value="formula">Formula / Shortcut</option>
-                  <option value="constitution">Constitution / Law</option>
-                  <option value="written">Written / Translation / Essay</option>
-                </select>
-              </label>
-            </div>
-            <div class="grid-3">
-              <label class="field">
-                <span class="field-label">Folder</span>
-                <select id="noteFolder" class="input"></select>
-              </label>
-              <label class="field">
-                <span class="field-label">Subject</span>
-                <select id="noteSubject" class="input"></select>
-              </label>
-              <label class="field">
-                <span class="field-label">Tags (comma separated)</span>
-                <input id="noteTags" class="input" type="text" placeholder="preli, high-yield, 51st">
-              </label>
-            </div>
-            <label class="field">
-              <span class="field-label">Note Body</span>
-              <textarea id="noteText" class="textarea" placeholder="Write structured notes, key facts, or summary..."></textarea>
-            </label>
-
-            <div>
-              <div class="section-header" style="margin-bottom: 6px;">
-                <span class="field-label">Cornell Active Recall Q&amp;A (hide/reveal self-test cards)</span>
-                <button id="addCornellRowBtn" class="btn btn-small" type="button">+ Add Q&amp;A Cue</button>
-              </div>
-              <div id="cornellBuilder" class="form-stack"></div>
-            </div>
-
-            <div class="form-actions">
-              <button id="saveNoteBtn" class="btn btn-primary" type="submit">Save note</button>
-              <button id="cancelEditBtn" class="btn hidden" type="button">Cancel edit</button>
-            </div>
-          </form>
-
-          <p id="noteStatus" class="status-msg" aria-live="polite"></p>
-          <div class="hub-tools">
-            <input id="noteSearch" class="input" type="search" placeholder="Search notes, tags, Q&amp;A...">
-            <select id="noteFilterVault" class="input">
-              <option value="all">All types</option>
-              <option value="general">General</option>
-              <option value="cornell">Cornell Active Recall</option>
-              <option value="formula">Formula / Shortcut</option>
-              <option value="constitution">Constitution / Law</option>
-              <option value="written">Written / Essay</option>
-            </select>
-          </div>
-          <div id="notesList" class="item-list"></div>
-        </div>
-      </div>
-
-      <!-- TAB 6: MISTAKE NOTEBOOK & VOCAB VAULT -->
-      <div id="tab-vault" class="tab-panel stack hidden">
-        <!-- Mistake Notebook -->
-        <div class="card">
-          <div class="section-header">
-            <h2>Mistake Notebook (Error-to-Mastery Loop)</h2>
-            <select id="mistakeFilter" class="input" style="width: auto; min-height: 34px; padding: 4px 10px;">
-              <option value="open">Active / Unresolved</option>
-              <option value="due">Due Today</option>
-              <option value="resolved">Resolved</option>
-              <option value="all">All Mistakes</option>
-            </select>
-          </div>
-          <form id="mistakeForm" class="form-stack">
-            <div class="grid-3">
-              <label class="field">
-                <span class="field-label">Subject</span>
-                <select id="mistakeSubject" class="input"></select>
-              </label>
-              <label class="field">
-                <span class="field-label">Topic / Source</span>
-                <input id="mistakeTopic" class="input" type="text" placeholder="e.g., 46th BCS Q#42">
-              </label>
-              <label class="field">
-                <span class="field-label">Why did I miss it?</span>
-                <select id="mistakeReason" class="input">
-                  <option value="Concept gap">Concept gap</option>
-                  <option value="Forgot fact">Forgot fact</option>
-                  <option value="Trap option">Trap option</option>
-                  <option value="Silly / hurried">Silly / hurried</option>
-                </select>
-              </label>
-            </div>
-            <label class="field">
-              <span class="field-label">Question / Concept</span>
-              <input id="mistakeQuestion" class="input" type="text" placeholder="Write the exact question or confusing point..." required>
-            </label>
-            <div class="grid-2">
-              <label class="field">
-                <span class="field-label">My Wrong Answer</span>
-                <input id="mistakeYourAns" class="input" type="text" placeholder="What I picked">
-              </label>
-              <label class="field">
-                <span class="field-label">Correct Answer &amp; Explanation</span>
-                <input id="mistakeCorrectAns" class="input" type="text" placeholder="Right answer + short logic" required>
-              </label>
-            </div>
-            <button class="btn btn-primary" type="submit">+ Log Mistake</button>
-          </form>
-          <p id="mistakeStatus" class="status-msg"></p>
-          <div id="mistakesList" class="item-list"></div>
-        </div>
-
-        <!-- Vocab & Facts Vault with Leitner Flashcards -->
-        <div class="card">
-          <div class="section-header">
-            <h2>Vocab, Idioms &amp; High-Yield Facts Vault</h2>
-            <button id="vocabFlashBtn" class="btn btn-primary btn-small" type="button">⚡ Start Flashcard Drill</button>
-          </div>
-
-          <div id="flashcardBox" class="flashcard hidden">
-            <div id="flashProgress" class="small-meta"></div>
-            <span id="flashCat" class="tag-pill primary"></span>
-            <div id="flashTerm" class="flash-term"></div>
-            <div id="flashBack" class="hidden">
-              <div id="flashMeaning" class="flash-meaning"></div>
-              <p id="flashExample" class="muted"></p>
-            </div>
-            <div class="form-actions" style="justify-content: center; margin-top: 12px;">
-              <button id="flashFlipBtn" class="btn btn-primary btn-small" type="button">Reveal Answer</button>
-              <button id="flashAgainBtn" class="btn btn-danger btn-small hidden" type="button">Again (Box 1)</button>
-              <button id="flashGoodBtn" class="btn btn-success btn-small hidden" type="button">Good (+1 Box)</button>
-              <button id="flashMasterBtn" class="btn btn-small hidden" type="button">Mastered (Box 5)</button>
-              <button id="flashCloseBtn" class="btn btn-small" type="button">Exit</button>
-            </div>
-          </div>
-
-          <form id="vocabForm" class="form-stack">
-            <div class="grid-3">
-              <label class="field">
-                <span class="field-label">Word / Article / Fact</span>
-                <input id="vocabTerm" class="input" type="text" placeholder="e.g., Ubiquitous / Art. 70" required>
-              </label>
-              <label class="field">
-                <span class="field-label">Meaning / Answer</span>
-                <input id="vocabMeaning" class="input" type="text" placeholder="Present everywhere / Floor crossing" required>
-              </label>
-              <label class="field">
-                <span class="field-label">Category</span>
-                <select id="vocabCat" class="input">
-                  <option value="english">English Vocab</option>
-                  <option value="idiom">Idiom / Phrase</option>
-                  <option value="bangla">Bangla শব্দার্থ / বাগধারা</option>
-                  <option value="constitution">Constitution / GK Fact</option>
-                </select>
-              </label>
-            </div>
-            <label class="field">
-              <span class="field-label">Mnemonic / Example Sentence</span>
-              <input id="vocabExample" class="input" type="text" placeholder="Short memory hook or sentence">
-            </label>
-            <button class="btn btn-primary" type="submit">+ Add to Vault</button>
-          </form>
-          <p id="vocabStatus" class="status-msg"></p>
-          <div style="margin-top: 10px;">
-            <select id="vocabFilter" class="input">
-              <option value="all">All vault entries</option>
-              <option value="due">Due for review</option>
-              <option value="english">English Vocab</option>
-              <option value="idiom">Idiom / Phrase</option>
-              <option value="bangla">Bangla</option>
-              <option value="constitution">Constitution / GK</option>
-            </select>
-          </div>
-          <div id="vocabList" class="item-list"></div>
-        </div>
-      </div>
-
-      <!-- TAB 7: BCS EXAM SIMULATOR -->
-      <div id="tab-exam" class="tab-panel stack hidden">
-        <div class="grid-2">
-          <div class="card">
-            <div class="section-header">
-              <h2>Timed OMR Exam Simulator</h2>
-            </div>
-            <form id="examSetupForm" class="form-stack">
-              <label class="field">
-                <span class="field-label">Exam Title</span>
-                <input id="examTitle" class="input" type="text" value="BCS Model Test" required>
-              </label>
-              <div class="grid-3">
-                <label class="field">
-                  <span class="field-label">Questions</span>
-                  <input id="examQCount" class="input" type="number" min="5" max="200" value="50" required>
-                </label>
-                <label class="field">
-                  <span class="field-label">Minutes</span>
-                  <input id="examMins" class="input" type="number" min="5" max="180" value="30" required>
-                </label>
-                <label class="field">
-                  <span class="field-label">Neg. Mark</span>
-                  <input id="examNegMark" class="input" type="number" step="0.25" min="0" max="1" value="0.5">
-                </label>
-              </div>
-              <label class="field">
-                <span class="field-label">Subject Focus</span>
-                <select id="examSubject" class="input"></select>
-              </label>
-              <button id="startExamBtn" class="btn btn-primary" type="submit">Start Timed OMR Sheet</button>
-            </form>
-          </div>
-
-          <div class="card">
-            <div class="section-header">
-              <h2>Quick Offline Mock Score Logger</h2>
-            </div>
-            <form id="examManualForm" class="form-stack">
-              <label class="field">
-                <span class="field-label">Mock Test Name</span>
-                <input id="manualTitle" class="input" type="text" placeholder="e.g., 47th BCS Full Preli Paper" required>
-              </label>
-              <div class="grid-3">
-                <label class="field">
-                  <span class="field-label">Total Q</span>
-                  <input id="manualTotal" class="input" type="number" min="1" max="200" value="200" required>
-                </label>
-                <label class="field">
-                  <span class="field-label">Correct</span>
-                  <input id="manualCorrect" class="input" type="number" min="0" max="200" value="130" required>
-                </label>
-                <label class="field">
-                  <span class="field-label">Wrong (-0.5)</span>
-                  <input id="manualWrong" class="input" type="number" min="0" max="200" value="20" required>
-                </label>
-              </div>
-              <button class="btn btn-primary" type="submit">Calculate &amp; Save Score</button>
-            </form>
-          </div>
-        </div>
-
-        <!-- Live OMR Arena -->
-        <div id="examArena" class="card hidden">
-          <div class="section-header">
-            <h2 id="examArenaTitle">OMR Sheet</h2>
-            <span id="examClock" class="tag-pill danger">30:00</span>
-          </div>
-          <p class="small-meta" style="margin: 0;">Click A/B/C/D as you solve your question paper. Tap Finish &amp; Grade to enter how many were right/wrong or mark each question.</p>
-          <div id="examOmrGrid" class="omr-grid"></div>
-          <div class="form-actions" style="margin-top: 14px;">
-            <button id="examFinishBtn" class="btn btn-primary" type="button">Finish &amp; Score OMR</button>
-            <button id="examAbortBtn" class="btn btn-danger" type="button">Cancel Exam</button>
-          </div>
-        </div>
-
-        <div id="examResultBox" class="card hidden"></div>
-
-        <div class="card">
-          <div class="section-header">
-            <h2>Exam Score History</h2>
-          </div>
-          <div id="examHistoryList" class="item-list"></div>
-        </div>
-      </div>
-
-      <!-- TAB 8: VAULT, SETTINGS, BACKUP & ACCOUNT -->
-      <div id="tab-settings" class="tab-panel stack hidden">
-        <div class="card">
-          <div class="section-header">
-            <h2>Appearance &amp; BCS Study Targets</h2>
-            <span id="storageStatusBadge" class="tag-pill">Offline cache active</span>
-          </div>
-          <div class="grid-3">
-            <label class="field">
-              <span class="field-label">Theme</span>
-              <select id="themeSelect" class="input">
-                <option value="light">Light (Daylight)</option>
-                <option value="paper">Paper (Warm Sepia)</option>
-                <option value="dark">Dark (Night)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span class="field-label">Text Size</span>
-              <select id="fontSelect" class="input">
-                <option value="14">Small (14px)</option>
-                <option value="15">Compact (15px)</option>
-                <option value="16" selected>Normal (16px)</option>
-                <option value="18">Large (18px)</option>
-                <option value="20">Extra Large (20px)</option>
-              </select>
-            </label>
-            <label class="field">
-              <span class="field-label">Interface Language</span>
-              <select id="langSelect" class="input">
-                <option value="bilingual">Bilingual (EN + বাংলা)</option>
-                <option value="en">English</option>
-                <option value="bn">বাংলা</option>
-              </select>
-            </label>
-          </div>
-          <div class="grid-3" style="margin-top: 12px;">
-            <label class="field">
-              <span class="field-label">Daily Study Goal (hours)</span>
-              <input id="dailyGoalInput" class="input" type="number" step="0.5" min="1" max="16" value="6">
-            </label>
-            <label class="field">
-              <span class="field-label">Minimum Viable Day (mins)</span>
-              <input id="minViableInput" class="input" type="number" step="15" min="15" max="240" value="60">
-            </label>
-            <label class="field">
-              <span class="field-label">Weekly Revision Day</span>
-              <select id="revDaySelect" class="input">
-                <option value="0">Sunday</option>
-                <option value="1">Monday</option>
-                <option value="2">Tuesday</option>
-                <option value="3">Wednesday</option>
-                <option value="4">Thursday</option>
-                <option value="5" selected>Friday (শুক্রবার)</option>
-                <option value="6">Saturday</option>
-              </select>
-            </label>
-          </div>
-        </div>
-
-        <details class="card account-card" open>
-          <summary class="account-summary">3-2-1 Cloud Backup, Export &amp; Universal Trash</summary>
-          <div class="account-content">
-            <p id="snapStatus" class="status-msg" aria-live="polite"></p>
-            <label class="field backup-field">
-              <span class="field-label">Restore from 30-day rolling cloud snapshot</span>
-              <select id="snapDate" class="input"></select>
-            </label>
-            <div class="btn-row" style="margin-top: 12px;">
-              <button id="restoreBtn" class="btn" type="button">Restore this date</button>
-              <button id="trashBtn" class="btn" type="button">Open Universal Trash</button>
-              <button id="exportBtn" class="btn btn-primary" type="button">Export Full Vault (.json)</button>
-              <button id="importBtn" class="btn" type="button">Import Vault (.json)</button>
-              <button id="eraseBtn" class="btn btn-danger" type="button">Sign out &amp; erase this device</button>
-            </div>
-            <input id="importFile" class="hidden" type="file" accept=".json,application/json">
-            <p id="backupStatus" class="status-msg" aria-live="polite"></p>
-          </div>
-        </details>
-
-        <details class="card account-card">
-          <summary class="account-summary">Account &amp; Firebase UID</summary>
-          <div class="account-content">
-            <div class="info-box">
-              <div class="info-label">Name</div>
-              <div id="userName" class="info-value"></div>
-            </div>
-            <div class="info-box">
-              <div class="info-label">Email</div>
-              <div id="userEmail" class="info-value"></div>
-            </div>
-            <div class="info-box">
-              <div class="info-label">Your UID (Locked in Firestore Rules)</div>
-              <div id="userUid" class="uid-text"></div>
-            </div>
-            <div class="btn-row" style="margin-top: 12px;">
-              <button id="copyUidBtn" class="btn" type="button">Copy UID</button>
-              <button id="signOutBtn" class="btn btn-danger" type="button">Sign out</button>
-            </div>
-            <p id="homeStatus" class="status-msg"></p>
-          </div>
+        <details class="hub-more">
+          <summary>Categories</summary>
+          <label class="field">
+            <span class="field-label">New category</span>
+            <input id="catName" class="input" type="text" autocomplete="off">
+          </label>
+          <div class="btn-row"><button id="catAddBtn" class="btn" type="button">Add category</button></div>
+          <label class="field">
+            <span class="field-label">Rename this category</span>
+            <select id="catSelect" class="input"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">New name</span>
+            <input id="catNewName" class="input" type="text" autocomplete="off">
+          </label>
+          <div class="btn-row"><button id="catRenameBtn" class="btn" type="button">Rename</button></div>
+          <p id="catStatus" class="status-msg" aria-live="polite"></p>
         </details>
       </div>
+
+      <div class="card">
+        <div class="section-header">
+          <h2>BCS Syllabus</h2>
+          <span id="sylSync" class="sync-pill hidden"></span>
+        </div>
+        <p id="sylSummary" class="hub-meta"></p>
+        <progress id="sylBar" class="syl-bar" max="100" value="0"></progress>
+        <p id="sylStatus" class="status-msg" aria-live="polite"></p>
+        <div id="sylList"></div>
+        <p class="hub-meta">Marks: 50th BCS preliminary. Learning counts one third, Revised two thirds, Mastered in full.</p>
+      </div>
+
+      <details class="card account-card">
+        <summary class="account-summary">Look</summary>
+        <div class="account-content">
+          <button id="themeBtn" class="btn" type="button">Turn dark mode on</button>
+          <label class="field backup-field">
+            <span class="field-label">Text size</span>
+            <select id="fontSelect" class="input">
+              <option value="14">Small</option>
+              <option value="16" selected>Normal</option>
+              <option value="18">Large</option>
+              <option value="20">Extra large</option>
+            </select>
+          </label>
+        </div>
+      </details>
+
+      <details class="card account-card">
+        <summary class="account-summary">Backup and trash</summary>
+        <div class="account-content">
+          <p id="snapStatus" class="status-msg" aria-live="polite"></p>
+
+          <label class="field backup-field">
+            <span class="field-label">Go back to a date</span>
+            <select id="snapDate" class="input"></select>
+          </label>
+
+          <div class="btn-row">
+            <button id="restoreBtn" class="btn" type="button">Restore this date</button>
+            <button id="trashBtn" class="btn" type="button">Open trash</button>
+            <button id="exportBtn" class="btn" type="button">Export everything</button>
+            <button id="importBtn" class="btn" type="button">Import</button>
+            <button id="eraseBtn" class="btn btn-danger" type="button">Sign out and erase this device</button>
+          </div>
+
+          <input id="importFile" class="hidden" type="file" accept=".json,application/json">
+          <p id="backupStatus" class="status-msg" aria-live="polite"></p>
+        </div>
+      </details>
+
+      <details class="card account-card">
+        <summary class="account-summary">Account</summary>
+        <div class="account-content">
+          <div class="info-box">
+            <div class="info-label">Name</div>
+            <div id="userName" class="info-value"></div>
+          </div>
+
+          <div class="info-box">
+            <div class="info-label">Email</div>
+            <div id="userEmail" class="info-value"></div>
+          </div>
+
+          <div class="info-box">
+            <div class="info-label">Your UID</div>
+            <div id="userUid" class="uid-text"></div>
+          </div>
+
+          <div class="btn-row">
+            <button id="copyUidBtn" class="btn" type="button">Copy UID</button>
+            <button id="signOutBtn" class="btn btn-danger" type="button">Sign out</button>
+          </div>
+
+          <p id="homeStatus" class="status-msg"></p>
+        </div>
+      </details>
     </section>
   </main>
 
-  <!-- Full-Screen Sandboxed Mini-App Viewer -->
   <div id="viewer" class="viewer hidden">
     <div class="viewer-bar">
-      <button id="viewerBack" class="btn btn-small" type="button">← Back</button>
+      <button id="viewerBack" class="btn btn-small" type="button">Back</button>
       <span id="viewerTitle" class="viewer-title"></span>
       <span id="viewerBadge" class="sync-pill"></span>
     </div>
@@ -926,12 +208,11 @@
     <div id="viewerFrame" class="viewer-body"></div>
   </div>
 
-  <!-- Universal Trash Modal -->
   <div id="trashModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="trashTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="trashTitle">Universal Trash (Apps &amp; Notes)</h3>
-        <button id="closeTrashBtn" class="btn btn-small" type="button">Close</button>
+        <h3 id="trashTitle">Trash</h3>
+        <button id="closeTrashBtn" class="btn" type="button">Close</button>
       </div>
       <div class="modal-body">
         <p id="trashStatus" class="status-msg" aria-live="polite"></p>
@@ -940,11 +221,10 @@
     </div>
   </div>
 
-  <!-- System Log Modal -->
   <div id="logModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="logTitle">
     <div class="modal-card">
       <div class="modal-header">
-        <h3 id="logTitle">System Log</h3>
+        <h3 id="logTitle">Log</h3>
         <button id="closeLogBtn" class="btn btn-small" type="button">Close</button>
       </div>
       <div class="modal-body">
@@ -958,5 +238,7 @@
   </div>
 
   <script type="module" src="./app.js"></script>
+  <script type="module" src="./hub.js"></script>
 </body>
 </html>
+<!-- END OF FILE: index.html -->

@@ -1,14 +1,11 @@
-/* hub.css - styles for HTML Mini-Apps Vault, Viewer, Organize & Backup */
+/* hub.css - styles for My Study Apps (uses the colours from style.css) */
 .hub-form {
   display: flex;
   flex-direction: column;
   gap: 12px;
   margin-top: 12px;
-  padding: 14px;
-  border-radius: var(--radius-sm);
-  background: var(--surface-alt);
-  border: 1px solid var(--border);
 }
+
 
 .hub-list {
   display: flex;
@@ -20,15 +17,15 @@
 .hub-item {
   background: var(--surface-alt);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  padding: 12px 14px;
+  border-radius: var(--radius);
+  padding: 12px;
 }
 
 .hub-open {
   display: block;
   width: 100%;
   padding: 0;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
   border: 0;
   background: none;
   color: var(--text);
@@ -39,53 +36,22 @@
 
 .hub-name {
   display: block;
-  font-weight: 700;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .hub-meta {
   display: block;
   color: var(--muted);
-  font-size: 0.82rem;
+  font-size: 0.85em;
   overflow-wrap: anywhere;
 }
 
-.hub-tools {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.hub-more summary {
-  min-height: 38px;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  font-weight: 600;
-  font-size: 0.88rem;
-  color: var(--muted);
-}
-.hub-more .field { margin-bottom: 10px; }
-.hub-more .btn-row { margin: 0 0 10px; }
-
-.hub-progress {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-.hub-progress progress {
-  flex: 1;
-  height: 9px;
-  accent-color: var(--primary);
-}
-
-/* Full-screen Sandboxed Mini-App Viewer */
+/* Full-screen app viewer */
 .viewer {
   position: fixed;
   inset: 0;
-  z-index: 70;
+  z-index: 50;
   display: flex;
   flex-direction: column;
   background: var(--bg);
@@ -106,22 +72,58 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-weight: 700;
+  font-weight: 600;
 }
 
-.viewer-message { margin: 16px; }
-.viewer-body { flex: 1; min-height: 0; }
+.viewer-message {
+  margin: 16px;
+}
+
+.viewer-body {
+  flex: 1;
+  min-height: 0;
+}
+
 .viewer-frame {
   display: block;
   width: 100%;
   height: 100%;
   border: 0;
-  background: #ffffff;
+  background: #fff;
+}
+/* Backup card and trash window */
+.backup-field {
+  margin-top: 12px;
 }
 
-.backup-field { margin-top: 12px; }
-.trash-actions { margin-top: 10px; }
-
-@media (max-width: 600px) {
-  .hub-tools { grid-template-columns: 1fr; }
+.trash-actions {
+  margin-top: 10px;
 }
+/* Organize */
+.btn-small, select.input, input.input { min-height: 44px; }
+.hub-tools { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.hub-more summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.hub-more .field { margin-bottom: 10px; }
+.hub-more .btn-row { margin: 0 0 12px; }
+.hub-progress { display: flex; align-items: center; gap: 8px; }
+.hub-progress progress { flex: 1; height: 10px; accent-color: var(--primary); }
+
+/* Dark mode: fix the few colours that style.css writes directly */
+html.dark .note-item.pending { background: var(--warn-bg); }
+html.dark .btn-danger:hover { background: var(--danger-bg); }
+html.dark .badge { background: #b42318; }
+/* Syllabus checklist */
+.syl-bar { width: 100%; height: 12px; accent-color: var(--primary); }
+.syl-subject { border-top: 1px solid var(--border); }
+.syl-head { display: flex; align-items: center; gap: 8px; padding: 12px 0; cursor: pointer; list-style: none; }
+.syl-head::-webkit-details-marker { display: none; }
+.syl-head::before { content: "\25B8"; color: var(--muted); }
+.syl-subject[open] > .syl-head::before { content: "\25BE"; }
+.syl-head .hub-name { flex: 1; }
+.syl-row { display: flex; align-items: center; gap: 10px; padding: 6px 0 6px 18px; }
+.syl-title { flex: 1; min-width: 0; }
+.syl-row select.syl-select { width: auto; flex: none; }
+.syl-row[data-level="1"] select.syl-select { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn); }
+.syl-row[data-level="2"] select.syl-select { border: 2px solid var(--primary); }
+.syl-row[data-level="3"] select.syl-select { background: var(--success-bg); border-color: var(--success-border); color: var(--success); }
+/* END OF FILE: hub.css */

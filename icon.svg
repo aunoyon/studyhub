@@ -1,28 +1,11 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="StudyHub OS">
-  <defs>
-    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1d4ed8"/>
-      <stop offset="100%" stop-color="#0f766e"/>
-    </linearGradient>
-    <linearGradient id="page" x1="0%" y1="0%" x2="0%" y2="100%">
-      <stop offset="0%" stop-color="#ffffff"/>
-      <stop offset="100%" stop-color="#e0f2fe"/>
-    </linearGradient>
-  </defs>
-  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
-  <!-- Open study book -->
-  <path d="M96 156c0-18 14-32 32-32h94c19 0 34 15 34 34v206c-14-14-34-22-56-22h-72c-18 0-32-14-32-32V156z" fill="url(#page)"/>
-  <path d="M416 156c0-18-14-32-32-32h-94c-19 0-34 15-34 34v206c14-14 34-22 56-22h72c18 0 32-14 32-32V156z" fill="#ffffff"/>
-  <!-- Spine shadow -->
-  <rect x="252" y="154" width="8" height="210" rx="4" fill="#bfdbfe"/>
-  <!-- Left page lines -->
-  <rect x="128" y="176" width="92" height="14" rx="7" fill="#1d4ed8" opacity="0.85"/>
-  <rect x="128" y="212" width="76" height="12" rx="6" fill="#64748b" opacity="0.55"/>
-  <rect x="128" y="244" width="86" height="12" rx="6" fill="#64748b" opacity="0.55"/>
-  <rect x="128" y="276" width="64" height="12" rx="6" fill="#64748b" opacity="0.55"/>
-  <!-- Right page check/target badge -->
-  <circle cx="336" cy="236" r="46" fill="#0f766e" opacity="0.14"/>
-  <path d="M312 238l16 16 34-38" fill="none" stroke="#0f766e" stroke-width="16" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Bottom OS accent bar -->
-  <rect x="168" y="396" width="176" height="18" rx="9" fill="#ffffff" opacity="0.9"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" fill="#1a56db" />
+  <g fill="none" stroke="#ffffff" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M132 152h76c26 0 48 22 48 48v168c0-20-16-36-36-36h-88V152z" />
+    <path d="M380 152h-76c-26 0-48 22-48 48v168c0-20 16-36 36-36h88V152z" />
+    <line x1="172" y1="216" x2="216" y2="216" />
+    <line x1="172" y1="268" x2="216" y2="268" />
+    <line x1="296" y1="216" x2="340" y2="216" />
+    <line x1="296" y1="268" x2="340" y2="268" />
+  </g>
 </svg>

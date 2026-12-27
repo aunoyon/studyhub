@@ -1,121 +1,65 @@
-// settings.js - theme (light/dark/paper), typography, bilingual mode, study targets & categories
+// settings.js - dark mode, text size and the category list (meta/settings)
 import { db, doc, setDoc, onSnapshot } from "./firebase.js";
 import { addLog } from "./app.js";
 
 const $ = (id) => document.getElementById(id);
+const DARK = {
+  "--bg": "#0f141b", "--surface": "#18202b", "--surface-alt": "#222c3a",
+  "--text": "#e6edf5", "--muted": "#a7b4c5", "--border": "#354254",
+  "--primary": "#2f6fe4", "--primary-hover": "#2559bd",
+  "--success": "#6ee7a8", "--success-bg": "#10291d", "--success-border": "#1f5c3d",
+  "--warn": "#fbbf66", "--warn-bg": "#2e2210", "--warn-border": "#6b4a17",
+  "--danger": "#ff9d94", "--danger-bg": "#331a18", "--danger-border": "#7a322c"
+};
 
 let uid = null;
 let stop = null;
-let settings = {
-  theme: "light",
-  fontSize: 16,
-  lang: "bilingual",
-  dailyGoalMins: 360,
-  minViableMins: 60,
-  revisionDay: 5, // Friday
-  targetCycle: "51st BCS",
-  categories: []
-};
-const listeners = new Set();
-
-export function getSettings() {
-  return { ...settings };
-}
-
-export function onSettingsChange(fn) {
-  listeners.add(fn);
-  fn(getSettings());
-  return () => listeners.delete(fn);
-}
+let settings = {};
 
 function applyLook() {
   const root = document.documentElement;
-  const theme = ["light", "dark", "paper"].includes(settings.theme) ? settings.theme : "light";
-  root.setAttribute("data-theme", theme);
-  root.classList.toggle("dark", theme === "dark");
-  root.style.colorScheme = theme === "dark" ? "dark" : "light";
-
-  const size = [14, 15, 16, 18, 20].includes(Number(settings.fontSize)) ? Number(settings.fontSize) : 16;
+  const dark = settings.theme === "dark";
+  for (const [name, value] of Object.entries(DARK)) {
+    if (dark) root.style.setProperty(name, value);
+    else root.style.removeProperty(name);
+  }
+  root.style.colorScheme = dark ? "dark" : "light";
+  root.classList.toggle("dark", dark);
+  const size = [14, 16, 18, 20].includes(settings.fontSize) ? settings.fontSize : 16;
   root.style.setProperty("--font-size", size + "px");
-
-  const themeSelect = $("themeSelect");
-  if (themeSelect) themeSelect.value = theme;
-  const fontSelect = $("fontSelect");
-  if (fontSelect) fontSelect.value = String(size);
-  const langSelect = $("langSelect");
-  if (langSelect) langSelect.value = settings.lang || "bilingual";
-  const goalInput = $("dailyGoalInput");
-  if (goalInput) goalInput.value = String(Math.round((settings.dailyGoalMins || 360) / 60 * 10) / 10);
-  const minInput = $("minViableInput");
-  if (minInput) minInput.value = String(settings.minViableMins || 60);
-  const revSelect = $("revDaySelect");
-  if (revSelect) revSelect.value = String(settings.revisionDay ?? 5);
-
-  const quickThemeBtn = $("quickThemeBtn");
-  if (quickThemeBtn) {
-    quickThemeBtn.textContent = theme === "dark" ? "☀️" : theme === "paper" ? "🌙" : "📖";
-    quickThemeBtn.title = "Switch theme (Light / Paper / Dark)";
-  }
-
-  for (const fn of listeners) {
-    try { fn(getSettings()); } catch (e) { console.error(e); }
-  }
+  $("themeBtn").textContent = dark ? "Turn dark mode off" : "Turn dark mode on";
+  $("fontSelect").value = String(size);
 }
 
 export function saveSettings(fields) {
-  settings = { ...settings, ...fields };
-  applyLook();
   if (!uid) return;
   setDoc(doc(db, "users", uid, "meta", "settings"), fields, { merge: true })
-    .catch((err) => addLog("Could not save settings", err, true));
+    .catch((err) => addLog("Could not save your settings", err, true));
 }
 
 export function startSettings(userId, onCategories) {
   if (stop) stop();
   stop = null;
   uid = userId;
+  settings = {};
   applyLook();
-  if (onCategories) onCategories([]);
+  onCategories([]);
   if (!uid) return;
   stop = onSnapshot(
     doc(db, "users", uid, "meta", "settings"),
     (snapshot) => {
-      const data = snapshot.data() || {};
-      settings = {
-        theme: data.theme || "light",
-        fontSize: data.fontSize || 16,
-        lang: data.lang || "bilingual",
-        dailyGoalMins: data.dailyGoalMins || 360,
-        minViableMins: data.minViableMins || 60,
-        revisionDay: data.revisionDay ?? 5,
-        targetCycle: data.targetCycle || "51st BCS",
-        categories: Array.isArray(data.categories) ? data.categories : []
-      };
+      settings = snapshot.data() || {};
       applyLook();
-      if (onCategories) onCategories(settings.categories);
+      onCategories(Array.isArray(settings.categories) ? settings.categories : []);
     },
-    (err) => addLog("Could not load settings", err, true)
+    (err) => addLog("Could not load your settings", err, true)
   );
 }
 
-export function initSettingsUI() {
-  $("themeSelect")?.addEventListener("change", (e) => saveSettings({ theme: e.target.value }));
-  $("quickThemeBtn")?.addEventListener("click", () => {
-    const order = ["light", "paper", "dark"];
-    const next = order[(order.indexOf(settings.theme || "light") + 1) % order.length];
-    saveSettings({ theme: next });
-  });
-  $("fontSelect")?.addEventListener("change", (e) => saveSettings({ fontSize: Number(e.target.value) }));
-  $("langSelect")?.addEventListener("change", (e) => saveSettings({ lang: e.target.value }));
-  $("dailyGoalInput")?.addEventListener("change", (e) => {
-    const hrs = Math.max(1, Math.min(16, Number(e.target.value) || 6));
-    saveSettings({ dailyGoalMins: Math.round(hrs * 60) });
-  });
-  $("minViableInput")?.addEventListener("change", (e) => {
-    const mins = Math.max(15, Math.min(240, Number(e.target.value) || 60));
-    saveSettings({ minViableMins: mins });
-  });
-  $("revDaySelect")?.addEventListener("change", (e) => {
-    saveSettings({ revisionDay: Number(e.target.value) });
-  });
-}
+$("themeBtn").addEventListener("click", () => {
+  saveSettings({ theme: settings.theme === "dark" ? "light" : "dark" });
+});
+$("fontSelect").addEventListener("change", () => {
+  saveSettings({ fontSize: Number($("fontSelect").value) });
+});
+// END OF FILE: settings.js
