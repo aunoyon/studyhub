@@ -2,6 +2,7 @@
 import { db, doc, deleteDoc, onSnapshot } from "./firebase.js";
 import { updateApp } from "./store.js";
 import { addLog } from "./app.js";
+import { viewSwitch } from "./explorer.js";
 import { userCollection, readServer, send, waitSaved } from "./backup-data.js";
 
 const $ = (id) => document.getElementById(id);
@@ -104,6 +105,25 @@ export function openTrash(uid) {
     }
   );
 }
+
+function paintTrashView(view) {
+  $("trashList").classList.toggle("as-list", view === "list");
+  viewSwitch($("trashView"), view, (next) => {
+    try {
+      localStorage.setItem("hub_trash_view", next);
+    } catch {
+      // Not remembered, that is all.
+    }
+    paintTrashView(next);
+  });
+}
+let trashView = "list";
+try {
+  trashView = localStorage.getItem("hub_trash_view") || "list";
+} catch {
+  // Keep the list.
+}
+paintTrashView(trashView);
 
 $("closeTrashBtn").addEventListener("click", closeTrash);
 // END OF FILE: trash.js

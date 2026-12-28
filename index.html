@@ -61,22 +61,35 @@
     <section id="homeView" class="hidden">
       <div id="tab-apps">
         <input id="hubSearch" class="input search" type="search" placeholder="Search your apps" aria-label="Search your apps">
-        <div id="chips" class="chips hidden"></div>
+        <nav id="appCrumbs" class="crumbs hidden" aria-label="Folder path"></nav>
         <div id="viewRow" class="view-row hidden">
           <select id="sortSelect" aria-label="Sort apps">
             <option value="mine">My order</option>
-            <option value="recent">Recently opened</option>
-            <option value="az">A to Z</option>
+            <option value="az">Name</option>
+            <option value="date">Last changed</option>
+            <option value="recent">Last opened</option>
           </select>
-          <button id="viewBtn" class="link-btn" type="button">List view</button>
+          <button id="newFolderBtn" class="link-btn" type="button">New folder</button>
+          <div id="appView" class="switch" role="group" aria-label="View"></div>
         </div>
         <div id="hubList"></div>
       </div>
 
       <div id="tab-tracker" class="hidden">
-        <div class="segmented" role="group" aria-label="Which subjects">
+        <div id="segRow" class="segmented" role="group" aria-label="Which subjects">
           <button id="segBcs" type="button">BCS syllabus</button>
           <button id="segMine" type="button">My subjects</button>
+        </div>
+        <nav id="trackCrumbs" class="crumbs hidden" aria-label="Folder path"></nav>
+        <div class="view-row">
+          <select id="trackSort" aria-label="Sort subjects and topics">
+            <option value="mine">My order</option>
+            <option value="az">Name</option>
+            <option value="date">Date added</option>
+            <option value="recent">Last studied</option>
+          </select>
+          <button id="trackFolderBtn" class="link-btn" type="button">New subject</button>
+          <div id="trackView" class="switch" role="group" aria-label="View"></div>
         </div>
         <div id="sylTop" class="summary">
           <p id="sylSummary" class="big"></p>
@@ -117,7 +130,6 @@
         <section class="group">
           <h3>Apps</h3>
           <div class="btn-row">
-            <button id="catManageBtn" class="btn" type="button">Manage categories</button>
             <button id="trashBtn" class="btn" type="button">Open trash</button>
           </div>
         </section>
@@ -184,15 +196,6 @@
   <input id="hubReplaceFile" class="hidden" type="file" accept=".html,.htm,text/html">
   <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
 
-  <div id="subjectView" class="page hidden">
-    <div class="page-bar">
-      <button id="subjectBack" class="icon-btn" type="button" aria-label="Back">&#8592;</button>
-      <h2 id="subjectTitle"></h2>
-      <button id="subjectMenu" class="icon-btn" type="button" aria-label="Edit subject">&#8942;</button>
-    </div>
-    <div id="subjectBody" class="page-body"></div>
-  </div>
-
   <div id="viewer" class="viewer hidden">
     <div class="viewer-bar">
       <button id="viewerBack" class="icon-btn" type="button" aria-label="Back">&#8592;</button>
@@ -221,6 +224,7 @@
       </div>
       <div class="modal-body">
         <p id="trashStatus" class="status-msg" aria-live="polite"></p>
+        <div id="trashView" class="switch" role="group" aria-label="View"></div>
         <div id="trashList" class="hub-list"></div>
       </div>
     </div>

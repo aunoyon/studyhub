@@ -6,10 +6,10 @@ import { openApp, closeApp } from "./bridge.js";
 import { watchSync } from "./progress.js";
 import { keepOffline, stopOffline } from "./offline.js";
 import { startBackup, dailyBackup } from "./backup-ui.js";
-import { startLibrary, showApps, setLibrarySettings, openAddSheet, openCategorySheet } from "./organize.js";
+import { startLibrary, showApps, setLibrarySettings, openAddSheet } from "./organize.js";
 import { startSettings, saveSettings } from "./settings.js";
-import { startSyllabus, showTracker, openAddSubject } from "./syllabus.js";
-import { $, openLayer, closeLayer, closeAllLayers } from "./ui.js";
+import { startSyllabus, showTracker, addHere, setTrackerSettings } from "./syllabus.js";
+import { $, openLayer, closeLayer, closeAllLayers, closeTo } from "./ui.js";
 
 const TITLES = { apps: "Apps", tracker: "Study tracker", settings: "Settings" };
 
@@ -29,7 +29,7 @@ function setTab(name) {
   $("pageTitle").textContent = uid ? TITLES[tab] : "Study Hub";
   document.body.dataset.tab = tab;
   $("fab").classList.toggle("hidden", tab === "settings");
-  $("fab").textContent = tab === "tracker" ? "+ Add subject" : "+ Add apps";
+  $("fab").textContent = tab === "tracker" ? "+ New subject" : "+ Add apps";
   try {
     localStorage.setItem("hub_tab", tab);
   } catch {
@@ -87,9 +87,11 @@ function showSync(status) {
 }
 
 $("viewerBack").addEventListener("click", () => closeLayer());
-$("fab").addEventListener("click", () => (tab === "tracker" ? openAddSubject() : openAddSheet()));
-for (const key of Object.keys(TITLES)) $("nav-" + key).addEventListener("click", () => setTab(key));
-$("catManageBtn").addEventListener("click", openCategorySheet);
+$("fab").addEventListener("click", () => (tab === "tracker" ? addHere() : openAddSheet()));
+for (const key of Object.keys(TITLES)) $("nav-" + key).addEventListener("click", () => {
+  closeTo(0); // folders start at the top again
+  setTab(key);
+});
 $("showLogBtn").addEventListener("click", () => $("logBtn").click());
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && tab === "tracker") showTracker(); // a new day
@@ -105,7 +107,10 @@ watchAuth((user) => {
   stopOffline();
   hideViewer();
   startLibrary(uid, { open: openViewer });
-  startSettings(uid, setLibrarySettings);
+  startSettings(uid, (value) => {
+    setLibrarySettings(value);
+    setTrackerSettings(value);
+  });
   startSyllabus(uid);
   startBackup(uid);
   setTab(savedTab());

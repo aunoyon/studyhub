@@ -4,16 +4,16 @@ import { addApp, replaceApp, updateApp, loadHtml } from "./store.js";
 import { rebuildValue } from "./progress.js";
 import { saveSettings } from "./settings.js";
 import { addLog } from "./app.js";
-import { $, el, button, openSheet, closeSheet, toast, monogram, colorOf } from "./ui.js";
+import { $, el, button, openSheet, closeSheet, toast, monogram, colorOf, dayText, ago } from "./ui.js";
+import { byName, crumbs, goDown, goUpTo, viewSwitch, folderCard } from "./explorer.js";
 
 const RECENT_SHOWN = 8;
-const COLLAPSED = "hub_collapsed";
 
 let uid = null;
 let openViewer = () => {};
 let apps = null; // null = not loaded yet
 let settings = {};
-let filter = null; // null = all, "" = no category
+let path = []; // the open folder, e.g. ["BCS", "BCS/English"]
 let replaceId = null;
 const watchers = new Map(); // appId -> stop watching its progress
 const percents = new Map();
@@ -24,92 +24,105 @@ function fail(message, err) {
   addLog(message, err, true);
 }
 
-// ---------- categories ----------
+// ---------- folders ----------
+// An app's "category" is its folder path, like "BCS/English". "" is the top (Home).
 
-function savedCategories() {
-  return Array.isArray(settings.categories) ? settings.categories : [];
-}
+const here = () => path[path.length - 1] || "";
+const parentOf = (p) => p.split("/").slice(0, -1).join("/");
+const leafName = (p) => p.split("/").pop();
+const join = (a, b) => [a, b].filter(Boolean).join("/");
+const cleanName = (text) => text.replace(/\//g, "-").trim().slice(0, 60);
 
-function categories() {
-  const names = new Set(savedCategories());
-  (apps || []).forEach((item) => { if (item.category) names.add(item.category); });
-  return Array.from(names).sort((a, b) => a.localeCompare(b));
-}
-
-function keepCategory(name) {
-  if (name && !savedCategories().includes(name)) {
-    saveSettings({ categories: Array.from(new Set([...categories(), name])) });
-  }
-}
-
-// Chips to pick one category, or a box to type a new one.
-function categoryPicker(current) {
-  let value = current || "";
-  const row = el("div", { class: "chips wrap" });
-  const fresh = el("input", { class: "input", placeholder: "Or type a new category", "aria-label": "New category" });
-  const paint = () => {
-    row.replaceChildren(...["", ...categories()].map((name) =>
-      button("chip" + (value === name ? " on" : ""), name || "None", () => {
-        value = name;
-        fresh.value = "";
-        paint();
-      })));
+function folders() {
+  const all = new Set();
+  const add = (p) => {
+    const parts = String(p || "").split("/").filter(Boolean);
+    parts.forEach((_, i) => all.add(parts.slice(0, i + 1).join("/")));
   };
-  paint();
-  return { node: el("div", {}, row, fresh), value: () => fresh.value.trim() || value };
+  (Array.isArray(settings.categories) ? settings.categories : []).forEach(add);
+  (apps || []).forEach((item) => add(item.category));
+  return Array.from(all).sort(byName);
 }
 
-// Renames (or removes, when "to" is empty) a category in every app, trash too.
-async function renameCategory(from, to) {
+function saveFolders(list) {
+  const categories = Array.from(new Set(list.filter(Boolean)));
+  settings = { ...settings, categories };
+  saveSettings({ categories });
+}
+
+const keepFolder = (p) => { if (p) saveFolders([...folders(), p]); };
+
+function openFolder(target) {
+  const parts = target.split("/").filter(Boolean);
+  const keys = parts.map((_, i) => parts.slice(0, i + 1).join("/"));
+  $("hubSearch").value = "";
+  goDown(path, keys, (next) => { path = next; render(); });
+}
+
+// Renames or moves a folder, with everything inside it (trashed apps too).
+async function movePath(from, to) {
   if (!uid || from === to) return;
   const user = uid;
+  const remap = (p) => (p === from ? to : p.startsWith(from + "/") ? join(to, p.slice(from.length + 1)) : p);
   try {
     const all = await getDocsFromCache(collection(db, "users", user, "apps"));
-    all.docs
-      .filter((item) => item.data().category === from)
-      .forEach((item) => updateApp(user, item.id, { category: to }));
-    const names = categories().map((name) => (name === from ? to : name)).filter(Boolean);
-    saveSettings({ categories: Array.from(new Set(names)) });
-    if (filter === from) filter = to || null;
-    toast(to ? "Category renamed." : "Category removed.");
-    closeSheet();
+    const known = folders();
+    all.docs.forEach((item) => {
+      const old = item.data().category || "";
+      if (remap(old) !== old) updateApp(user, item.id, { category: remap(old) });
+    });
+    saveFolders(known.map(remap));
+    render();
   } catch (err) {
-    fail("Could not change the category.", err);
+    fail("Could not change the folder.", err);
   }
 }
 
-export function openCategorySheet() {
-  if (!uid) return;
-  const rows = categories().map((name) => {
-    const input = el("input", { class: "input", value: name, "aria-label": "Category name" });
-    return el("form", {
-      class: "cat-row",
-      onsubmit: (event) => {
-        event.preventDefault();
-        if (input.value.trim()) renameCategory(name, input.value.trim());
-      }
-    }, input,
-    el("button", { type: "submit", class: "btn btn-small", text: "Rename" }),
-    button("btn btn-small btn-danger", "Remove", () => {
-      if (window.confirm("Remove the category \"" + name + "\"? Its apps stay, with no category.")) {
-        renameCategory(name, "");
-      }
-    }));
+// Every folder as a tappable list, for "Move to folder".
+function folderList(current, skip, onPick) {
+  const choices = ["", ...folders()].filter((p) => !skip || (p !== skip && !p.startsWith(skip + "/")));
+  return choices.map((p) => {
+    const node = button("menu-item pick", (p ? leafName(p) : "Home") + (p === current ? " (here now)" : ""), () => onPick(p));
+    node.style.paddingLeft = (p ? p.split("/").length : 0) * 1.1 + 0.2 + "rem";
+    return node;
   });
-  const fresh = el("input", { class: "input", placeholder: "New category", "aria-label": "New category" });
-  openSheet("Categories",
-    rows.length ? rows : el("p", { class: "muted", text: "No categories yet." }),
-    el("form", {
-      class: "cat-row",
-      onsubmit: (event) => {
-        event.preventDefault();
-        const name = fresh.value.trim();
-        if (!name) return;
-        keepCategory(name);
-        toast("Category added.");
-        closeSheet();
-      }
-    }, fresh, el("button", { type: "submit", class: "btn btn-small btn-primary", text: "Add" })));
+}
+
+function nameSheet(title, value, label, save) {
+  const input = el("input", { class: "input", value, "aria-label": "Name", placeholder: "Name" });
+  openSheet(title, el("form", {
+    class: "sheet-form",
+    onsubmit: (event) => {
+      event.preventDefault();
+      const name = input.value.trim();
+      if (!name) return;
+      save(name);
+      closeSheet();
+    }
+  }, input, el("button", { type: "submit", class: "btn btn-primary", text: label })));
+  input.focus();
+}
+
+function newFolder() {
+  if (!uid) return;
+  nameSheet("New folder", "", "Create folder", (name) => {
+    keepFolder(join(here(), cleanName(name)));
+    render();
+  });
+}
+
+function folderMenu(p) {
+  openSheet(leafName(p),
+    button("menu-item", "Open", () => closeSheet(() => openFolder(p))),
+    button("menu-item", "Rename", () => nameSheet("Rename folder", leafName(p), "Save name",
+      (name) => movePath(p, join(parentOf(p), cleanName(name))))),
+    button("menu-item", "Move to folder", () => openSheet("Move " + leafName(p),
+      folderList(parentOf(p), p, (target) => { movePath(p, join(target, leafName(p))); closeSheet(); }))),
+    button("menu-item danger", "Delete folder", () => {
+      if (!window.confirm("Delete the folder \"" + leafName(p) + "\"? What is inside moves up one level.")) return;
+      movePath(p, parentOf(p));
+      closeSheet();
+    }));
 }
 
 // ---------- progress bars: the app's own key hub_progress = {"done":n,"total":n} ----------
@@ -157,6 +170,14 @@ function watchBars() {
 
 // ---------- one app: its tile and its menu ----------
 
+function details(item) {
+  const size = item.size >= 1048576 ? (item.size / 1048576).toFixed(1) + " MB"
+    : Math.max(1, Math.round((item.size || 0) / 1024)) + " KB";
+  const opened = (settings.recent || {})[item.id];
+  return size + (opened ? ", opened " + ago(dayText(new Date(opened))) : ", not opened yet");
+}
+
+
 function tile(item) {
   const open = button("app-open", undefined, () => openViewer(item));
   const bar = el("span", { class: "app-progress hidden" },
@@ -164,6 +185,7 @@ function tile(item) {
   open.append(
     el("span", { class: "app-mark", "aria-hidden": "true", text: monogram(item.name) }),
     el("span", { class: "app-name", text: item.name }),
+    el("span", { class: "app-detail", text: details(item) }),
     bar);
   if (!bars.has(item.id)) bars.set(item.id, []);
   bars.get(item.id).push(bar);
@@ -195,35 +217,19 @@ function appMenu(item) {
     canMove && at > 0 ? entry("Move earlier", () => { move(item, group[at - 1]); closeSheet(); }) : null,
     canMove && at < group.length - 1 ? entry("Move later", () => { move(item, group[at + 1]); closeSheet(); }) : null,
     entry("Rename", () => renameSheet(item)),
-    entry("Change category", () => categorySheet(item)),
+    entry("Move to folder", () => openSheet("Move " + item.name,
+      folderList(item.category || "", null, (target) => {
+        updateApp(uid, item.id, { category: target });
+        keepFolder(target);
+        closeSheet();
+      }))),
     entry("Update the file", () => { chooseReplacement(item.id); closeSheet(); }),
     entry("Download a copy", () => { download(item); closeSheet(); }),
     entry("Move to trash", () => { trash(item); closeSheet(); }, "danger"));
 }
 
 function renameSheet(item) {
-  const input = el("input", { class: "input", value: item.name, "aria-label": "App name" });
-  openSheet("Rename app", el("form", {
-    class: "sheet-form",
-    onsubmit: (event) => {
-      event.preventDefault();
-      const name = input.value.trim();
-      if (!name) return;
-      updateApp(uid, item.id, { name });
-      closeSheet();
-    }
-  }, input, el("button", { type: "submit", class: "btn btn-primary", text: "Save name" })));
-  input.focus();
-}
-
-function categorySheet(item) {
-  const picker = categoryPicker(item.category);
-  openSheet("Change category", picker.node, button("btn btn-primary btn-wide", "Save category", () => {
-    const name = picker.value();
-    updateApp(uid, item.id, { category: name });
-    keepCategory(name);
-    closeSheet();
-  }));
+  nameSheet("Rename app", item.name, "Save name", (name) => updateApp(uid, item.id, { name }));
 }
 
 function isHtmlFile(file) {
@@ -293,7 +299,9 @@ export function openAddSheet() {
   if (!uid) return;
   let chosen = [];
   const list = el("div", { class: "picked" });
-  const picker = categoryPicker(filter || "");
+  const picker = el("select", { class: "input", "aria-label": "Folder" },
+    ...["", ...folders()].map((p) => el("option", { value: p, text: p ? p.split("/").join(" / ") : "Home" })));
+  picker.value = here();
   const add = el("button", { type: "submit", class: "btn btn-primary", text: "Add app", disabled: true });
   const files = el("input", {
     type: "file", class: "input", accept: ".html,.htm,text/html", multiple: true,
@@ -319,7 +327,7 @@ export function openAddSheet() {
     event.preventDefault();
     if (!chosen.length || !uid) return;
     const user = uid;
-    const category = picker.value();
+    const category = picker.value;
     add.disabled = true;
     let done = 0;
     for (const [n, item] of chosen.entries()) {
@@ -337,7 +345,7 @@ export function openAddSheet() {
       }
     }
     if (done) {
-      keepCategory(category);
+      keepFolder(category);
       addLog("Added apps: " + done, null, false);
       if (done === chosen.length) toast(done > 1 ? done + " apps added." : "App added.");
     }
@@ -346,125 +354,103 @@ export function openAddSheet() {
 
   openSheet("Add apps", el("form", { class: "sheet-form", onsubmit: onSubmit },
     el("p", { class: "muted", text: "Pick one or many .html files. Each gets its page title as its name." }),
-    files, list, el("p", { class: "field-label", text: "Category" }), picker.node, add));
+    files, list, el("p", { class: "field-label", text: "Folder" }), picker, add));
 }
 
-// ---------- the shelves ----------
+// ---------- the screen ----------
 
-function collapsed() {
-  try {
-    return new Set(JSON.parse(localStorage.getItem(COLLAPSED)) || []);
-  } catch {
-    return new Set();
-  }
-}
-
-function toggleShelf(name) {
-  const set = collapsed();
-  if (set.has(name)) set.delete(name);
-  else set.add(name);
-  try {
-    localStorage.setItem(COLLAPSED, JSON.stringify([...set]));
-  } catch {
-    // Not remembered, that is all.
-  }
-  render();
-}
-
-function shelf(title, items, collapsible) {
-  const grid = el("div", { class: "grid" });
-  const closed = collapsible && collapsed().has(title);
-  if (!closed) items.forEach((item) => grid.append(tile(item)));
-  if (!title) return grid;
-  const head = collapsible
-    ? button("shelf-head", undefined, () => toggleShelf(title), { "aria-expanded": String(!closed) })
-    : el("h3", { class: "shelf-head" });
-  head.append(el("span", { text: title }), el("span", { class: "count", text: items.length }));
-  return el("section", { class: "shelf" }, head, closed ? null : grid);
-}
-
-function recentStrip() {
-  const recent = settings.recent || {};
-  const items = apps.filter((item) => recent[item.id])
-    .sort((a, b) => recent[b.id] - recent[a.id])
-    .slice(0, RECENT_SHOWN);
-  if (apps.length < 5 || items.length === 0) return null;
+function shelf(title, nodes) {
+  if (!nodes.length) return null;
   return el("section", { class: "shelf" },
-    el("h3", { class: "shelf-head", text: "Continue" }),
-    el("div", { class: "strip" }, ...items.map(tile)));
+    title ? el("h3", { class: "shelf-head", text: title }) : null,
+    el("div", { class: "grid" }, ...nodes));
 }
 
+const inside = (item, p) => !p || item.category === p || String(item.category || "").startsWith(p + "/");
+
+// Folders first (like Explorer), then apps, in the chosen order.
 function sorted(list) {
   const recent = settings.recent || {};
   const copy = list.slice(); // already "my order": pinned first, then your order
-  if (settings.sort === "az") copy.sort((a, b) => a.name.localeCompare(b.name));
+  if (settings.sort === "az") copy.sort((a, b) => byName(a.name, b.name));
+  if (settings.sort === "date") copy.sort((a, b) => (b.updatedAtMs || 0) - (a.updatedAtMs || 0));
   if (settings.sort === "recent") copy.sort((a, b) => (recent[b.id] || 0) - (recent[a.id] || 0));
   return copy;
 }
 
-function renderChips() {
-  const box = $("chips");
-  const names = categories();
-  if (filter && !names.includes(filter)) filter = null;
-  box.replaceChildren();
-  box.classList.toggle("hidden", !apps || names.length === 0);
-  if (!apps) return;
-  const chip = (label, value, count) => {
-    const node = button("chip" + (filter === value ? " on" : ""), label, () => {
-      filter = value;
-      render();
-    }, { "aria-pressed": String(filter === value) });
-    node.append(el("span", { class: "count", text: count }));
-    return node;
-  };
-  box.append(chip("All", null, apps.length),
-    ...names.map((name) => chip(name, name, apps.filter((a) => a.category === name).length)));
-  const loose = apps.filter((a) => !a.category).length;
-  if (loose && names.length) box.append(chip("No category", "", loose));
+function sortedFolders(list) {
+  const recent = settings.recent || {};
+  const newest = (p, value) => Math.max(0, ...apps.filter((a) => inside(a, p)).map(value));
+  const value = settings.sort === "date" ? (a) => a.updatedAtMs || 0
+    : settings.sort === "recent" ? (a) => recent[a.id] || 0 : null;
+  return value ? list.slice().sort((a, b) => newest(b, value) - newest(a, value)) : list;
+}
+
+function folderNode(p, showWhere) {
+  const subs = folders().filter((other) => parentOf(other) === p).length;
+  const count = apps.filter((a) => inside(a, p)).length;
+  const meta = [subs ? subs + (subs > 1 ? " folders" : " folder") : "", count + (count === 1 ? " app" : " apps")]
+    .filter(Boolean).join(", ");
+  return folderCard({
+    name: leafName(p),
+    meta,
+    detail: showWhere && parentOf(p) ? "in " + parentOf(p).split("/").join(" / ") : "",
+    color: colorOf(p),
+    onOpen: () => openFolder(p),
+    onMenu: () => folderMenu(p)
+  });
 }
 
 function render() {
   const list = $("hubList");
   list.replaceChildren();
   bars.clear();
-  renderChips();
-  list.classList.toggle("as-list", settings.view === "list");
-  $("viewBtn").textContent = settings.view === "list" ? "Grid view" : "List view";
+  const view = settings.view === "list" ? "list" : "grid";
+  list.classList.toggle("as-list", view === "list");
+  viewSwitch($("appView"), view, (value) => {
+    settings = { ...settings, view: value };
+    saveSettings({ view: value });
+    render();
+  });
   $("sortSelect").value = settings.sort || "mine";
-  $("viewRow").classList.toggle("hidden", !apps || apps.length < 2);
+  $("viewRow").classList.toggle("hidden", !apps);
+  crumbs($("appCrumbs"), "Home", path.map(leafName), goUpTo);
   if (!apps) {
     if (uid) list.append(el("p", { class: "empty-state", text: "Loading your apps..." }));
     return;
   }
-  if (apps.length === 0) {
-    list.append(el("div", { class: "empty-state" },
-      el("p", { text: "No apps yet. Add your HTML study files. You can pick many at once." }),
-      button("btn btn-primary", "Add apps", openAddSheet)));
-    return;
+
+  const all = folders();
+  const words = $("hubSearch").value.trim().toLowerCase();
+  const cwd = here();
+  const parts = [];
+  if (words) {
+    // Search looks in this folder and everything below it.
+    const found = all.filter((p) => (!cwd || p.startsWith(cwd + "/")) && leafName(p).toLowerCase().includes(words));
+    const hits = sorted(apps).filter((a) => inside(a, cwd) && a.name.toLowerCase().includes(words));
+    parts.push(shelf(null, [...found.map((p) => folderNode(p, true)), ...hits.map(tile)]));
+  } else {
+    const subs = sortedFolders(all.filter((p) => parentOf(p) === cwd));
+    let files = sorted(apps).filter((a) => (a.category || "") === cwd);
+    const home = !cwd && (settings.sort || "mine") === "mine";
+    if (home) files = files.filter((a) => !a.pinned);
+    // Folders and apps first, like Explorer; shortcuts underneath.
+    parts.push(shelf(null, [...subs.map((p) => folderNode(p)), ...files.map(tile)]));
+    if (home) {
+      parts.push(shelf("Pinned", apps.filter((a) => a.pinned).map(tile)));
+      const recent = settings.recent || {};
+      const last = apps.filter((a) => recent[a.id]).sort((a, b) => recent[b.id] - recent[a.id]).slice(0, 4);
+      if (apps.length >= 5) parts.push(shelf("Recently opened", last.map(tile)));
+    }
   }
 
-  const words = $("hubSearch").value.trim().toLowerCase();
-  const shown = sorted(apps).filter((item) =>
-    (!words || (item.name + " " + (item.category || "")).toLowerCase().includes(words)) &&
-    (filter === null || (item.category || "") === filter));
-
-  if (shown.length === 0) {
-    list.append(el("p", { class: "empty-state", text: "No apps match. Try another word, or tap All." }));
-  } else if (!words && filter === null && (settings.sort || "mine") === "mine") {
-    const strip = recentStrip();
-    if (strip) list.append(strip);
-    const pinned = shown.filter((a) => a.pinned);
-    const rest = shown.filter((a) => !a.pinned);
-    if (pinned.length) list.append(shelf("Pinned", pinned, false));
-    const groups = categories()
-      .map((name) => [name, rest.filter((a) => a.category === name)])
-      .filter(([, items]) => items.length);
-    const loose = rest.filter((a) => !a.category);
-    if (loose.length) groups.push([groups.length ? "No category" : "All apps", loose]);
-    if (groups.length === 1 && !pinned.length && !strip) list.append(shelf(null, groups[0][1]));
-    else groups.forEach(([name, items]) => list.append(shelf(name, items, true)));
-  } else {
-    list.append(shelf(null, shown));
+  list.append(...parts.filter(Boolean));
+  if (!list.childElementCount) {
+    const text = words ? "Nothing matches that word here."
+      : cwd ? "This folder is empty. Add apps here, or move some in from their \u22ee menu."
+        : "No apps yet. Add your HTML study files. You can pick many at once.";
+    list.append(el("div", { class: "empty-state" }, el("p", { text }),
+      words ? null : button("btn btn-primary", "Add apps", openAddSheet)));
   }
   for (const appId of bars.keys()) paintBar(appId);
 }
@@ -489,7 +475,7 @@ export function startLibrary(userId, handlers) {
   uid = userId;
   openViewer = handlers.open;
   apps = null;
-  filter = null;
+  path = [];
   $("hubSearch").value = "";
   render();
 }
@@ -500,10 +486,6 @@ $("sortSelect").addEventListener("change", () => {
   saveSettings({ sort: settings.sort });
   render();
 });
-$("viewBtn").addEventListener("click", () => {
-  settings = { ...settings, view: settings.view === "list" ? "grid" : "list" };
-  saveSettings({ view: settings.view });
-  render();
-});
+$("newFolderBtn").addEventListener("click", newFolder);
 $("hubReplaceFile").addEventListener("change", onReplaceChosen);
 // END OF FILE: organize.js

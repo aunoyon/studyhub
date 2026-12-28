@@ -1,4 +1,4 @@
-const CACHE_NAME = "studyhub-v8";
+const CACHE_NAME = "studyhub-v9";
 
 const APP_FILES = [
   "./",
@@ -12,6 +12,7 @@ const APP_FILES = [
   "./hub.js",
   "./store.js",
   "./ui.js",
+  "./explorer.js",
   "./progress.js",
   "./bridge.js",
   "./offline.js",

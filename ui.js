@@ -38,15 +38,25 @@ export function closeLayer(then) {
   history.back();
 }
 
+// Goes back until only "depth" screens are on top (used by the folder path).
+export function closeTo(depth) {
+  if (after || layers.length <= depth) return;
+  after = () => {};
+  history.go(depth - layers.length);
+}
+
 export function closeAllLayers() {
   while (layers.length) layers.pop()();
 }
 
-window.addEventListener("popstate", () => {
-  const close = layers.pop();
+window.addEventListener("popstate", (event) => {
+  const depth = (event.state && event.state.hubLayer) || 0;
   const then = after;
   after = null;
-  if (close) close();
+  do {
+    const close = layers.pop();
+    if (close) close();
+  } while (layers.length > depth);
   if (then) then();
 });
 
