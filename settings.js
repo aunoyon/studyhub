@@ -1,33 +1,39 @@
-// settings.js - dark mode, text size and the category list (meta/settings)
+// settings.js - theme, text size and the Apps screen choices (users/{uid}/meta/settings)
 import { db, doc, setDoc, onSnapshot } from "./firebase.js";
 import { addLog } from "./app.js";
+import { $ } from "./ui.js";
 
-const $ = (id) => document.getElementById(id);
-const DARK = {
-  "--bg": "#0f141b", "--surface": "#18202b", "--surface-alt": "#222c3a",
-  "--text": "#e6edf5", "--muted": "#a7b4c5", "--border": "#354254",
-  "--primary": "#2f6fe4", "--primary-hover": "#2559bd",
-  "--success": "#6ee7a8", "--success-bg": "#10291d", "--success-border": "#1f5c3d",
-  "--warn": "#fbbf66", "--warn-bg": "#2e2210", "--warn-border": "#6b4a17",
-  "--danger": "#ff9d94", "--danger-bg": "#331a18", "--danger-border": "#7a322c"
-};
+const phoneIsDark = window.matchMedia("(prefers-color-scheme: dark)");
 
 let uid = null;
 let stop = null;
 let settings = {};
+let loaded = false;
 
 function applyLook() {
-  const root = document.documentElement;
-  const dark = settings.theme === "dark";
-  for (const [name, value] of Object.entries(DARK)) {
-    if (dark) root.style.setProperty(name, value);
-    else root.style.removeProperty(name);
+  let theme = "auto";
+  try {
+    theme = localStorage.getItem("hub_theme") || "auto";
+  } catch {
+    // Keep "auto".
   }
-  root.style.colorScheme = dark ? "dark" : "light";
-  root.classList.toggle("dark", dark);
+  if (loaded) theme = settings.theme || "auto";
+  if (!["auto", "light", "dark"].includes(theme)) theme = "auto";
+
+  const dark = theme === "dark" || (theme === "auto" && phoneIsDark.matches);
+  const root = document.documentElement;
+  root.dataset.theme = dark ? "dark" : "light";
+  document.querySelector('meta[name="theme-color"]').content = dark ? "#121829" : "#f4f6fb";
+  if (loaded) {
+    try {
+      localStorage.setItem("hub_theme", theme);
+    } catch {
+      // Only means a short flash of the other theme next time.
+    }
+  }
   const size = [14, 16, 18, 20].includes(settings.fontSize) ? settings.fontSize : 16;
-  root.style.setProperty("--font-size", size + "px");
-  $("themeBtn").textContent = dark ? "Turn dark mode off" : "Turn dark mode on";
+  root.style.fontSize = size + "px";
+  $("themeSelect").value = theme;
   $("fontSelect").value = String(size);
 }
 
@@ -37,27 +43,33 @@ export function saveSettings(fields) {
     .catch((err) => addLog("Could not save your settings", err, true));
 }
 
-export function startSettings(userId, onCategories) {
+export function startSettings(userId, onChange) {
   if (stop) stop();
   stop = null;
   uid = userId;
   settings = {};
+  loaded = false;
   applyLook();
-  onCategories([]);
+  onChange(settings);
   if (!uid) return;
   stop = onSnapshot(
     doc(db, "users", uid, "meta", "settings"),
     (snapshot) => {
       settings = snapshot.data() || {};
+      loaded = snapshot.exists();
       applyLook();
-      onCategories(Array.isArray(settings.categories) ? settings.categories : []);
+      onChange(settings);
     },
     (err) => addLog("Could not load your settings", err, true)
   );
 }
 
-$("themeBtn").addEventListener("click", () => {
-  saveSettings({ theme: settings.theme === "dark" ? "light" : "dark" });
+phoneIsDark.addEventListener("change", applyLook);
+$("themeSelect").addEventListener("change", () => {
+  settings = { ...settings, theme: $("themeSelect").value };
+  loaded = true;
+  applyLook();
+  saveSettings({ theme: settings.theme });
 });
 $("fontSelect").addEventListener("change", () => {
   saveSettings({ fontSize: Number($("fontSelect").value) });

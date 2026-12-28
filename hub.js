@@ -1,61 +1,58 @@
-// hub.js - the "My Study Apps" card
+// hub.js - signs the screens in and out, switches tabs, and runs the app viewer
 import { watchAuth } from "./firebase.js";
 import { addLog } from "./app.js";
-import { watchApps, addApp, replaceApp, updateApp } from "./store.js";
+import { watchApps } from "./store.js";
 import { openApp, closeApp } from "./bridge.js";
 import { watchSync } from "./progress.js";
 import { keepOffline, stopOffline } from "./offline.js";
 import { startBackup, dailyBackup } from "./backup-ui.js";
-import { startOrganize, showApps, setCategories } from "./organize.js";
-import { startSettings } from "./settings.js";
-import { startSyllabus } from "./syllabus.js";
+import { startLibrary, showApps, setLibrarySettings, openAddSheet, openCategorySheet } from "./organize.js";
+import { startSettings, saveSettings } from "./settings.js";
+import { startSyllabus, showTracker, openAddSubject } from "./syllabus.js";
+import { $, openLayer, closeLayer, closeAllLayers } from "./ui.js";
 
-const $ = (id) => document.getElementById(id);
+const TITLES = { apps: "Apps", tracker: "Study tracker", settings: "Settings" };
 
 let uid = null;
 let stopWatching = null;
-let replaceId = null;
 let viewCount = 0; // goes up each time the viewer opens or closes
+let tab = "apps";
 
-function showStatus(text, type) {
-  const box = $("hubStatus");
-  box.textContent = text;
-  box.className = type ? "status-msg " + type : "status-msg";
+function setTab(name) {
+  tab = TITLES[name] ? name : "apps";
+  for (const key of Object.keys(TITLES)) {
+    $("tab-" + key).classList.toggle("hidden", key !== tab);
+    $("nav-" + key).classList.toggle("on", key === tab);
+    if (key === tab) $("nav-" + key).setAttribute("aria-current", "page");
+    else $("nav-" + key).removeAttribute("aria-current");
+  }
+  $("pageTitle").textContent = uid ? TITLES[tab] : "Study Hub";
+  document.body.dataset.tab = tab;
+  $("fab").classList.toggle("hidden", tab === "settings");
+  $("fab").textContent = tab === "tracker" ? "+ Add subject" : "+ Add apps";
+  try {
+    localStorage.setItem("hub_tab", tab);
+  } catch {
+    // Opens on Apps next time.
+  }
+  if (tab === "tracker") showTracker();
+  window.scrollTo(0, 0);
 }
 
-function fail(message, err) {
-  showStatus(err && err.message ? message + " " + err.message : message, "error");
-  addLog(message, err, true);
+function savedTab() {
+  try {
+    return localStorage.getItem("hub_tab") || "apps";
+  } catch {
+    return "apps";
+  }
 }
 
-function isHtmlFile(file) {
-  return /\.html?$/i.test(file.name) || file.type === "text/html";
-}
+// ---------- the app viewer ----------
 
 function viewerMessage(text, type) {
   const box = $("viewerMessage");
   box.textContent = text;
   box.className = "status-msg viewer-message" + (type ? " " + type : "") + (text ? "" : " hidden");
-}
-
-async function openViewer(item) {
-  if (!uid) return;
-  viewCount += 1;
-  const mine = viewCount;
-  $("viewerTitle").textContent = item.name;
-  $("viewer").classList.remove("hidden");
-  // The phone's Back button now closes the app instead of leaving Study Hub.
-  history.pushState({ hubViewer: true }, "");
-  viewerMessage("Opening...");
-  try {
-    const shown = await openApp(uid, item.id, $("viewerFrame"));
-    if (shown && mine === viewCount) viewerMessage("");
-  } catch (err) {
-    if (mine !== viewCount) return;
-    const reason = err && err.message ? err.message : "Could not open this app.";
-    viewerMessage(reason, "error");
-    addLog("Could not open the app.", err, true);
-  }
 }
 
 function hideViewer() {
@@ -64,16 +61,23 @@ function hideViewer() {
   $("viewer").classList.add("hidden");
 }
 
-// Our Back button works like the phone's Back button.
-function goBack() {
-  if ($("viewerBack").disabled) return;
-  $("viewerBack").disabled = true; // a double tap must not go back twice
-  history.back();
-}
-
-function onPopState() {
-  $("viewerBack").disabled = false;
-  if (!$("viewer").classList.contains("hidden")) hideViewer();
+async function openViewer(item) {
+  if (!uid) return;
+  viewCount += 1;
+  const mine = viewCount;
+  $("viewerTitle").textContent = item.name;
+  $("viewer").classList.remove("hidden");
+  openLayer(hideViewer); // the phone's Back button closes the app
+  viewerMessage("Opening...");
+  saveSettings({ recent: { [item.id]: Date.now() } }); // for "Continue"
+  try {
+    const shown = await openApp(uid, item.id, $("viewerFrame"));
+    if (shown && mine === viewCount) viewerMessage("");
+  } catch (err) {
+    if (mine !== viewCount) return;
+    viewerMessage(err && err.message ? err.message : "Could not open this app.", "error");
+    addLog("Could not open the app.", err, true);
+  }
 }
 
 function showSync(status) {
@@ -82,99 +86,29 @@ function showSync(status) {
   badge.className = "sync-pill " + (status === "Synced" ? "synced" : "pending");
 }
 
-function chooseReplacement(appId) {
-  replaceId = appId;
-  $("hubReplaceFile").value = "";
-  $("hubReplaceFile").click();
-}
-
-async function onReplaceChosen() {
-  const file = $("hubReplaceFile").files[0];
-  const appId = replaceId;
-  if (!file || !appId || !uid) return;
-  if (!isHtmlFile(file)) {
-    showStatus("Wrong file type. Choose a .html file.", "error");
-    return;
-  }
-  showStatus("Replacing...", "");
-  try {
-    await replaceApp(uid, appId, file);
-    showStatus("File replaced.", "success");
-    addLog("Replaced an app file", null, false);
-  } catch (err) {
-    fail("Could not replace the file.", err);
-  }
-}
-
-function trash(item) {
-  if (!uid || !window.confirm("Move \"" + item.name + "\" to trash?")) return;
-  updateApp(uid, item.id, { deleted: true });
-  showStatus("Moved to trash.", "success");
-  addLog("Moved an app to trash", null, false);
-}
-
-function closeForm() {
-  $("hubForm").reset();
-  $("hubForm").classList.add("hidden");
-}
-
-async function onSubmit(event) {
-  event.preventDefault();
-  if (!uid) return;
-  const user = uid;
-  const file = $("hubFile").files[0];
-  const name = $("hubName").value.trim();
-  const category = $("hubCategory").value.trim();
-  if (!file) return showStatus("Choose a .html file first.", "error");
-  if (!isHtmlFile(file)) return showStatus("Wrong file type. Choose a .html file.", "error");
-  if (!name) return showStatus("Type a name for the app.", "error");
-
-  $("hubSaveBtn").disabled = true;
-  showStatus("Adding...", "");
-  try {
-    const appId = await addApp(user, file, name, category);
-    try {
-      localStorage.setItem("hub_loaded_" + user + "_" + appId, "1");
-    } catch (err) {
-      addLog("Could not remember this app on this device", err, true);
-    }
-    closeForm();
-    showStatus("App added.", "success");
-    addLog("Added an app", null, false);
-  } catch (err) {
-    fail("Could not add the app.", err);
-  } finally {
-    $("hubSaveBtn").disabled = false;
-  }
-}
-
-$("hubAddBtn").addEventListener("click", () => {
-  $("hubForm").classList.remove("hidden");
-  showStatus("", "");
+$("viewerBack").addEventListener("click", () => closeLayer());
+$("fab").addEventListener("click", () => (tab === "tracker" ? openAddSubject() : openAddSheet()));
+for (const key of Object.keys(TITLES)) $("nav-" + key).addEventListener("click", () => setTab(key));
+$("catManageBtn").addEventListener("click", openCategorySheet);
+$("showLogBtn").addEventListener("click", () => $("logBtn").click());
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && tab === "tracker") showTracker(); // a new day
 });
-$("hubCancelBtn").addEventListener("click", () => {
-  closeForm();
-  showStatus("", "");
-});
-$("hubForm").addEventListener("submit", onSubmit);
-$("hubReplaceFile").addEventListener("change", onReplaceChosen);
-$("viewerBack").addEventListener("click", goBack);
-window.addEventListener("popstate", onPopState);
 watchSync(showSync);
 
 watchAuth((user) => {
   if (stopWatching) stopWatching();
   stopWatching = null;
   uid = user ? user.uid : null;
-  replaceId = null;
+  document.body.classList.toggle("signed-in", Boolean(uid));
+  closeAllLayers();
   stopOffline();
   hideViewer();
-  closeForm();
-  showStatus("", "");
-  startOrganize(uid, { open: openViewer, replace: chooseReplacement, trash });
-  startSettings(uid, setCategories);
+  startLibrary(uid, { open: openViewer });
+  startSettings(uid, setLibrarySettings);
   startSyllabus(uid);
   startBackup(uid);
+  setTab(savedTab());
   if (!uid) return;
   stopWatching = watchApps(uid, (list) => {
     showApps(list);

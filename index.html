@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Study Hub</title>
-  <meta name="theme-color" content="#1a56db">
+  <meta name="theme-color" content="#f4f6fb">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Study Hub">
@@ -12,8 +12,14 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./hub.css">
   <script>
+    // Use the last theme at once, so a dark screen does not flash white.
+    (function () {
+      var theme = "auto";
+      try { theme = localStorage.getItem("hub_theme") || "auto"; } catch (e) {}
+      var dark = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+    })();
     window.__hubLogs = [];
     window.addEventListener("error", function (event) {
       if (event && event.target && event.target !== window && event.target.src) {
@@ -32,109 +38,72 @@
 </head>
 <body>
   <header class="topbar">
-    <h1 class="brand">Study Hub</h1>
-    <div style="display: flex; align-items: center; gap: 8px;">
-      <button id="installBtn" class="btn btn-primary btn-small hidden" type="button">
-        Install
-      </button>
-      <button id="logBtn" class="btn btn-small" type="button">
-        Log <span id="logBadge" class="badge hidden">0</span>
-      </button>
+    <h1 id="pageTitle">Study Hub</h1>
+    <div class="top-actions">
+      <button id="installBtn" class="btn btn-primary btn-small hidden" type="button">Install</button>
+      <button id="logBtn" class="btn btn-small log-btn" type="button">Log <span id="logBadge" class="badge hidden">0</span></button>
     </div>
   </header>
 
   <main class="container">
     <section id="loadingView" class="card center-card">
-      <h2>Study Hub</h2>
       <p class="muted">Checking sign-in status...</p>
       <p id="loadingErr" class="status-msg error"></p>
     </section>
 
     <section id="loginView" class="card center-card hidden">
       <h2>Welcome to Study Hub</h2>
-      <p class="muted">Sign in with your Google account to save and sync your study apps and syllabus.</p>
-      <button id="signInBtn" class="btn btn-primary" type="button">
-        Sign in with Google
-      </button>
+      <p class="muted">Sign in with your Google account to save and sync your study apps and tracker.</p>
+      <button id="signInBtn" class="btn btn-primary" type="button">Sign in with Google</button>
       <p id="authStatus" class="status-msg"></p>
     </section>
 
-    <section id="homeView" class="stack hidden">
-      <div class="card">
-        <div class="section-header">
-          <h2>My Study Apps</h2>
-          <button id="hubAddBtn" class="btn btn-primary btn-small" type="button">+ Add app</button>
+    <section id="homeView" class="hidden">
+      <div id="tab-apps">
+        <input id="hubSearch" class="input search" type="search" placeholder="Search your apps" aria-label="Search your apps">
+        <div id="chips" class="chips hidden"></div>
+        <div id="viewRow" class="view-row hidden">
+          <select id="sortSelect" aria-label="Sort apps">
+            <option value="mine">My order</option>
+            <option value="recent">Recently opened</option>
+            <option value="az">A to Z</option>
+          </select>
+          <button id="viewBtn" class="link-btn" type="button">List view</button>
         </div>
+        <div id="hubList"></div>
+      </div>
 
-        <form id="hubForm" class="hub-form hidden">
-          <label class="field">
-            <span class="field-label">App file (.html)</span>
-            <input id="hubFile" class="input" type="file" accept=".html,.htm,text/html">
-          </label>
-
-          <label class="field">
-            <span class="field-label">Name</span>
-            <input id="hubName" class="input" type="text" placeholder="e.g., Biology quiz" autocomplete="off">
-          </label>
-
-          <label class="field">
-            <span class="field-label">Category</span>
-            <input id="hubCategory" class="input" type="text" placeholder="e.g., Science" autocomplete="off" list="catList">
-            <datalist id="catList"></datalist>
-          </label>
-
-          <div class="form-actions">
-            <button id="hubSaveBtn" class="btn btn-primary" type="submit">Add</button>
-            <button id="hubCancelBtn" class="btn" type="button">Cancel</button>
+      <div id="tab-tracker" class="hidden">
+        <div class="segmented" role="group" aria-label="Which subjects">
+          <button id="segBcs" type="button">BCS syllabus</button>
+          <button id="segMine" type="button">My subjects</button>
+        </div>
+        <div id="sylTop" class="summary">
+          <p id="sylSummary" class="big"></p>
+          <div class="summary-row">
+            <span id="sylDetail"></span>
+            <span id="sylSync" class="sync-pill hidden"></span>
           </div>
-        </form>
-
-        <input id="hubReplaceFile" class="hidden" type="file" accept=".html,.htm,text/html">
-        <p id="hubStatus" class="status-msg" aria-live="polite"></p>
-        <div class="hub-tools">
-          <input id="hubSearch" class="input" type="search" placeholder="Search apps" aria-label="Search apps">
-          <select id="hubFilter" class="input" aria-label="Show category"></select>
+          <div id="sylBar"></div>
+          <p class="legend"><span><i class="l1"></i>Learning</span><span><i class="l2"></i>Revised</span><span><i class="l3"></i>Mastered</span></p>
         </div>
-        <p id="hubHint" class="hub-meta"></p>
-        <div id="hubList" class="hub-list"></div>
-
-        <details class="hub-more">
-          <summary>Categories</summary>
-          <label class="field">
-            <span class="field-label">New category</span>
-            <input id="catName" class="input" type="text" autocomplete="off">
-          </label>
-          <div class="btn-row"><button id="catAddBtn" class="btn" type="button">Add category</button></div>
-          <label class="field">
-            <span class="field-label">Rename this category</span>
-            <select id="catSelect" class="input"></select>
-          </label>
-          <label class="field">
-            <span class="field-label">New name</span>
-            <input id="catNewName" class="input" type="text" autocomplete="off">
-          </label>
-          <div class="btn-row"><button id="catRenameBtn" class="btn" type="button">Rename</button></div>
-          <p id="catStatus" class="status-msg" aria-live="polite"></p>
-        </details>
-      </div>
-
-      <div class="card">
-        <div class="section-header">
-          <h2>BCS Syllabus</h2>
-          <span id="sylSync" class="sync-pill hidden"></span>
-        </div>
-        <p id="sylSummary" class="hub-meta"></p>
-        <progress id="sylBar" class="syl-bar" max="100" value="0"></progress>
         <p id="sylStatus" class="status-msg" aria-live="polite"></p>
+        <div id="dueBox" class="due hidden"></div>
         <div id="sylList"></div>
-        <p class="hub-meta">Marks: 50th BCS preliminary. Learning counts one third, Revised two thirds, Mastered in full.</p>
       </div>
 
-      <details class="card account-card">
-        <summary class="account-summary">Look</summary>
-        <div class="account-content">
-          <button id="themeBtn" class="btn" type="button">Turn dark mode on</button>
-          <label class="field backup-field">
+      <div id="tab-settings" class="hidden">
+        <section class="group">
+          <h3>Look</h3>
+          <label class="field">
+            <span class="field-label">Theme</span>
+            <select id="themeSelect" class="input">
+              <option value="auto">Same as phone</option>
+              <option value="light">Light</option>
+              <option value="dark">Dark</option>
+            </select>
+          </label>
+          <label class="field">
             <span class="field-label">Text size</span>
             <select id="fontSelect" class="input">
               <option value="14">Small</option>
@@ -143,64 +112,90 @@
               <option value="20">Extra large</option>
             </select>
           </label>
-        </div>
-      </details>
+        </section>
 
-      <details class="card account-card">
-        <summary class="account-summary">Backup and trash</summary>
-        <div class="account-content">
+        <section class="group">
+          <h3>Apps</h3>
+          <div class="btn-row">
+            <button id="catManageBtn" class="btn" type="button">Manage categories</button>
+            <button id="trashBtn" class="btn" type="button">Open trash</button>
+          </div>
+        </section>
+
+        <section class="group">
+          <h3>Backup</h3>
           <p id="snapStatus" class="status-msg" aria-live="polite"></p>
-
-          <label class="field backup-field">
+          <label class="field">
             <span class="field-label">Go back to a date</span>
             <select id="snapDate" class="input"></select>
           </label>
-
           <div class="btn-row">
             <button id="restoreBtn" class="btn" type="button">Restore this date</button>
-            <button id="trashBtn" class="btn" type="button">Open trash</button>
             <button id="exportBtn" class="btn" type="button">Export everything</button>
-            <button id="importBtn" class="btn" type="button">Import</button>
-            <button id="eraseBtn" class="btn btn-danger" type="button">Sign out and erase this device</button>
+            <button id="importBtn" class="btn" type="button">Import a file</button>
           </div>
-
           <input id="importFile" class="hidden" type="file" accept=".json,application/json">
           <p id="backupStatus" class="status-msg" aria-live="polite"></p>
-        </div>
-      </details>
+        </section>
 
-      <details class="card account-card">
-        <summary class="account-summary">Account</summary>
-        <div class="account-content">
-          <div class="info-box">
-            <div class="info-label">Name</div>
-            <div id="userName" class="info-value"></div>
+        <section class="group">
+          <h3>Account</h3>
+          <div>
+            <p id="userName"></p>
+            <p id="userEmail" class="muted"></p>
           </div>
-
-          <div class="info-box">
-            <div class="info-label">Email</div>
-            <div id="userEmail" class="info-value"></div>
-          </div>
-
-          <div class="info-box">
-            <div class="info-label">Your UID</div>
-            <div id="userUid" class="uid-text"></div>
-          </div>
-
+          <details>
+            <summary class="muted">Your user ID</summary>
+            <p id="userUid" class="uid-text"></p>
+            <button id="copyUidBtn" class="btn btn-small" type="button">Copy ID</button>
+          </details>
           <div class="btn-row">
-            <button id="copyUidBtn" class="btn" type="button">Copy UID</button>
-            <button id="signOutBtn" class="btn btn-danger" type="button">Sign out</button>
+            <button id="signOutBtn" class="btn" type="button">Sign out</button>
+            <button id="eraseBtn" class="btn btn-danger" type="button">Sign out and erase this device</button>
           </div>
-
           <p id="homeStatus" class="status-msg"></p>
-        </div>
-      </details>
+        </section>
+
+        <section class="group">
+          <h3>Help</h3>
+          <div class="btn-row"><button id="showLogBtn" class="btn" type="button">Show error log</button></div>
+        </section>
+      </div>
     </section>
   </main>
 
+  <button id="fab" class="fab" type="button">+ Add apps</button>
+
+  <nav class="tabbar" aria-label="Screens">
+    <button id="nav-apps" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM8 4h4v16H8zM13.5 5.2l3.8-1 3.9 14.6-3.8 1z"/></svg>
+      <span>Apps</span>
+    </button>
+    <button id="nav-tracker" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6h9M11 12h9M11 18h9M3.5 6l1.5 1.5L8 4.5M3.5 12l1.5 1.5 3-3M3.5 18l1.5 1.5 3-3"/></svg>
+      <span>Tracker</span>
+    </button>
+    <button id="nav-settings" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg>
+      <span>Settings</span>
+    </button>
+  </nav>
+
+  <input id="hubReplaceFile" class="hidden" type="file" accept=".html,.htm,text/html">
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <div id="subjectView" class="page hidden">
+    <div class="page-bar">
+      <button id="subjectBack" class="icon-btn" type="button" aria-label="Back">&#8592;</button>
+      <h2 id="subjectTitle"></h2>
+      <button id="subjectMenu" class="icon-btn" type="button" aria-label="Edit subject">&#8942;</button>
+    </div>
+    <div id="subjectBody" class="page-body"></div>
+  </div>
+
   <div id="viewer" class="viewer hidden">
     <div class="viewer-bar">
-      <button id="viewerBack" class="btn btn-small" type="button">Back</button>
+      <button id="viewerBack" class="icon-btn" type="button" aria-label="Back">&#8592;</button>
       <span id="viewerTitle" class="viewer-title"></span>
       <span id="viewerBadge" class="sync-pill"></span>
     </div>
@@ -208,11 +203,21 @@
     <div id="viewerFrame" class="viewer-body"></div>
   </div>
 
+  <div id="sheet" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-panel">
+      <div class="sheet-head">
+        <h2 id="sheetTitle"></h2>
+        <button id="sheetClose" class="icon-btn" type="button" aria-label="Close">&#10005;</button>
+      </div>
+      <div id="sheetBody"></div>
+    </div>
+  </div>
+
   <div id="trashModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="trashTitle">
     <div class="modal-card">
       <div class="modal-header">
         <h3 id="trashTitle">Trash</h3>
-        <button id="closeTrashBtn" class="btn" type="button">Close</button>
+        <button id="closeTrashBtn" class="btn btn-small" type="button">Close</button>
       </div>
       <div class="modal-body">
         <p id="trashStatus" class="status-msg" aria-live="polite"></p>

@@ -121,13 +121,33 @@ export async function importBackup(uid, data) {
     const ref = doc(db, "users", uid, "meta", "settings");
     send(setDoc(ref, data.settings, { merge: true }), "Could not import settings");
   }
-  // Only ticks that are in the file are changed; the others stay.
-  const ticks = Object.entries((data.syllabus && data.syllabus.ticks) || {})
-    .filter(([id, value]) => /^[a-z]+_\d+$/.test(id) && [1, 2, 3].includes(value));
-  if (ticks.length > 0) {
+  // Only the study tracker entries in the file are changed; the others stay.
+  const tracker = trackerFrom(data.syllabus);
+  if (tracker) {
     const ref = doc(db, "users", uid, "meta", "syllabus");
-    send(setDoc(ref, { ticks: Object.fromEntries(ticks) }, { merge: true }), "Could not import the syllabus");
+    send(setDoc(ref, tracker, { merge: true }), "Could not import the study tracker");
   }
   return waitSaved(30000);
+}
+
+const goodKey = (id) => typeof id === "string" && /^[a-z0-9_]{1,40}$/.test(id) && !/^__.*__$/.test(id);
+const goodName = (v) => typeof v === "string" && v !== "" && v.length <= 200;
+
+// The parts of the file's study tracker that look right, or null.
+function trackerFrom(saved) {
+  if (!isPlainObject(saved)) return null;
+  const rules = {
+    ticks: (v) => [1, 2, 3].includes(v),
+    last: (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v),
+    subjects: (v) => isPlainObject(v) && goodName(v.n) && typeof v.o === "number",
+    topics: (v) => isPlainObject(v) && goodName(v.n) && typeof v.o === "number" && goodKey(v.s)
+  };
+  const out = {};
+  for (const [field, ok] of Object.entries(rules)) {
+    const entries = Object.entries(isPlainObject(saved[field]) ? saved[field] : {})
+      .filter(([id, value]) => goodKey(id) && ok(value));
+    if (entries.length) out[field] = Object.fromEntries(entries);
+  }
+  return Object.keys(out).length ? out : null;
 }
 // END OF FILE: transfer.js

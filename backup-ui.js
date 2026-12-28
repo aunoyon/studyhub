@@ -92,7 +92,7 @@ export function startBackup(userId) {
 $("restoreBtn").addEventListener("click", () => {
   const date = $("snapDate").value;
   if (!date) return showStatus("There is no backup to restore yet.", "error");
-  const question = "Put app progress and syllabus ticks back to the backup of " + date + "? " +
+  const question = "Put app progress and the study tracker back to the backup of " + date + "? " +
     "Newer changes will be lost. Close your study apps on other devices first.";
   if (!window.confirm(question)) return;
   run("Restoring...", async (user) => {

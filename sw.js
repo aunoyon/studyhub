@@ -1,4 +1,4 @@
-const CACHE_NAME = "studyhub-v7";
+const CACHE_NAME = "studyhub-v8";
 
 const APP_FILES = [
   "./",
@@ -11,7 +11,7 @@ const APP_FILES = [
   "./icon.svg",
   "./hub.js",
   "./store.js",
-  "./hub.css",
+  "./ui.js",
   "./progress.js",
   "./bridge.js",
   "./offline.js",
@@ -23,7 +23,11 @@ const APP_FILES = [
   "./settings.js",
   "./organize.js",
   "./syllabus.js",
-  "./syllabus-data.js"
+  "./syllabus-data.js",
+  "./fonts/hind-siliguri-latin-400-normal.woff2",
+  "./fonts/hind-siliguri-latin-600-normal.woff2",
+  "./fonts/hind-siliguri-bengali-400-normal.woff2",
+  "./fonts/hind-siliguri-bengali-600-normal.woff2"
 ];
 
 const FIREBASE_SDK_FILES = [
