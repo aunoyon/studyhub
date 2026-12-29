@@ -104,11 +104,10 @@ export async function readApps(uid) {
   return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
 }
 
-// The syllabus ticks, or null if there are none yet.
-export async function readSyllabus(uid) {
+// Everything about your studying (all of "meta" except the settings), by name.
+export async function readStudy(uid) {
   const snapshot = await readServer(userCollection(uid, "meta"));
-  const found = snapshot.docs.find((item) => item.id === "syllabus");
-  return found ? found.data() : null;
+  return Object.fromEntries(snapshot.docs.filter((item) => item.id !== "settings").map((item) => [item.id, item.data()]));
 }
 
 // { appId: { key: string } } for every app in the list

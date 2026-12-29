@@ -28,12 +28,15 @@ export async function buildExport(uid) {
       html: await loadHtml(uid, item.id)
     });
   }
+  // Marks, exams, plan and study diary.
+  const study = Object.fromEntries(meta.docs.filter((item) => isStudyDoc(item.id)).map((item) => [item.id, item.data()]));
   const text = JSON.stringify({
     studyhubExport: 1,
     apps,
     progress,
     settings: saved ? saved.data() : {},
-    syllabus: syllabus ? syllabus.data() : {}
+    syllabus: syllabus ? syllabus.data() : {},
+    study
   });
   return { text, count: apps.length };
 }
@@ -127,7 +130,26 @@ export async function importBackup(uid, data) {
     const ref = doc(db, "users", uid, "meta", "syllabus");
     send(setDoc(ref, tracker, { merge: true }), "Could not import the study tracker");
   }
+  for (const [name, value] of Object.entries(isPlainObject(data.study) ? data.study : {})) {
+    const part = withoutEmpty(value);
+    if (isStudyDoc(name) && isPlainObject(part) && Object.keys(part).length) {
+      send(setDoc(doc(db, "users", uid, "meta", name), part, { merge: true }), "Could not import your study data");
+    }
+  }
   return waitSaved(30000);
+}
+
+const isStudyDoc = (id) => /^(topicinfo|exams|plan|log-\d{4}-\d{2})$/.test(id);
+
+// An empty map in a merge write would wipe the saved one, so it is left out.
+function withoutEmpty(value) {
+  if (!isPlainObject(value)) return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    const next = withoutEmpty(item);
+    if (!isPlainObject(next) || Object.keys(next).length) out[key] = next;
+  }
+  return out;
 }
 
 const goodKey = (id) => typeof id === "string" && /^[a-z0-9_]{1,40}$/.test(id) && !/^__.*__$/.test(id);
@@ -139,7 +161,8 @@ function trackerFrom(saved) {
   const rules = {
     ticks: (v) => [1, 2, 3].includes(v),
     last: (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v),
-    subjects: (v) => isPlainObject(v) && goodName(v.n) && typeof v.o === "number",
+    subjects: (v) => isPlainObject(v) && (goodName(v.n) ? typeof v.o === "number"
+      : typeof v.color === "string" || typeof v.icon === "string"), // your colour for a BCS subject
     topics: (v) => isPlainObject(v) && goodName(v.n) && typeof v.o === "number" && goodKey(v.s)
   };
   const out = {};

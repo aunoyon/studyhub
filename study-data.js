@@ -1,0 +1,287 @@
+// study-data.js - everything the study screens save, in users/{uid}/meta/:
+//   syllabus     ticks, last, subjects, topics  (same format the tracker always used)
+//   topicinfo    { topicId: marks, boxes, key points, dates... }
+//   exams        { id: { name, date } }
+//   plan         hours, rest days, timetable, tasks
+//   log-YYYY-MM  { entries: { id: entry } }  the study diary
+//   settings     gaps, stage names, goals...
+// Only changed fields are written (merge), and writes are never awaited.
+import { db, doc, collection, setDoc, onSnapshot, deleteField } from "./firebase.js";
+import { addLog } from "./app.js";
+import { SUBJECTS } from "./syllabus-data.js";
+import { dayText } from "./ui.js";
+
+let uid = null;
+let stop = null;
+let docs = {};
+let apps = [];
+const listeners = new Set();
+const read = (name) => docs[name] || {};
+
+function notify() {
+  for (const fn of listeners) {
+    try {
+      fn();
+    } catch (err) {
+      addLog("A screen could not update", err, true);
+    }
+  }
+}
+
+export function onStudyChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+export function startStudyData(userId) {
+  if (stop) stop();
+  stop = null;
+  uid = userId;
+  docs = {};
+  apps = [];
+  notify();
+  if (!uid) return;
+  stop = onSnapshot(collection(db, "users", uid, "meta"), (snap) => {
+    docs = Object.fromEntries(snap.docs.map((item) => [item.id, item.data()]));
+    notify();
+  }, (err) => addLog("Could not load your study data", err, true));
+}
+
+export function setApps(list) {
+  apps = list;
+  notify();
+}
+export const getApps = () => apps;
+
+// ---------- saving ----------
+
+const isMap = (v) => Boolean(v) && typeof v === "object" && Object.getPrototypeOf(v) === Object.prototype;
+
+// An empty map in a merge write would WIPE the saved one, so it is left out.
+function clean(value) {
+  if (!isMap(value)) return value;
+  const out = {};
+  for (const [key, item] of Object.entries(value)) {
+    const next = clean(item);
+    if (next === undefined || (isMap(next) && !Object.keys(next).length)) continue;
+    out[key] = next;
+  }
+  return out;
+}
+
+function write(name, patch) {
+  if (!uid) return;
+  const data = clean(patch);
+  if (!Object.keys(data).length) return;
+  setDoc(doc(db, "users", uid, "meta", name), data, { merge: true })
+    .catch((err) => addLog("Could not save your study data", err, true));
+}
+
+// ---------- dates and settings ----------
+
+export function addDays(day, n) {
+  const date = new Date(day + "T00:00:00");
+  date.setDate(date.getDate() + n);
+  return dayText(date);
+}
+
+function gaps() {
+  const list = [].concat(read("settings").gaps || []).map(Number).filter((n) => n >= 1);
+  return list.length ? list : [1, 3, 7, 15, 30];
+}
+
+export const getSettings = () => ({ ...read("settings"), gaps: gaps() });
+
+// ---------- stages: 0 Not started, 1 Reading, 2 Understood, 3 Revised, 4 Mastered ----------
+
+export const doneFor = (n) => ({ read: n >= 1, notes: n >= 2, mcq: n >= 2, r1: n >= 3, r2: n >= 4, r3: n >= 4 });
+export const stageNum = (d) => (d.r3 ? 4 : d.r1 || d.r2 ? 3 : d.notes || d.mcq ? 2 : d.read ? 1 : 0);
+const tickFor = (n) => [0, 1, 1, 2, 3][n]; // the old 3-level marks
+const fromTick = (tick) => doneFor([0, 1, 3, 4][tick] || 0);
+
+export function getInfo(id) {
+  const raw = read("topicinfo")[id] || {};
+  const tick = read("syllabus").ticks?.[id] || 0;
+  let done = raw.done || fromTick(tick);
+  // A mark changed somewhere else (an old tab, a restore) wins over older boxes.
+  if (tickFor(stageNum(done)) !== tick) done = fromTick(tick);
+  return { ...raw, done: { ...done }, apps: raw.apps || [] };
+}
+
+// ---------- exams, subjects, topics ----------
+
+const isBcs = (id) => SUBJECTS.some((s) => s.id === id);
+
+export function getExams() {
+  const saved = read("exams");
+  const built = [["bcs", "BCS"], ["mine", "My subjects"]].map(([id, name]) =>
+    ({ id, name: saved[id]?.name || name, date: saved[id]?.date || "" }));
+  const own = Object.entries(saved)
+    .filter(([id, e]) => id !== "bcs" && id !== "mine" && e?.name)
+    .map(([id, e]) => ({ id, name: e.name, date: e.date || "" }))
+    .sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+  return [...built, ...own];
+}
+
+export function saveExam(id, { name, date }) {
+  write("exams", { [id || "x" + Date.now().toString(36)]: { name, date } });
+}
+
+export function deleteExam(id) {
+  if (id === "bcs" || id === "mine") return;
+  for (const subject of getSubjects(id)) saveSubject(subject.id, { exam: "mine" });
+  write("exams", { [id]: deleteField() });
+}
+
+export function getSubjects(examId) {
+  const saved = read("syllabus").subjects || {};
+  const exams = new Set(getExams().map((e) => e.id));
+  const built = SUBJECTS.map((s) => ({
+    id: s.id, name: s.name, marks: s.marks, exam: "bcs", fixed: true,
+    color: saved[s.id]?.color || "", icon: saved[s.id]?.icon || ""
+  }));
+  const own = Object.entries(saved)
+    .filter(([id, s]) => !isBcs(id) && typeof s?.n === "string")
+    .sort(([, a], [, b]) => (a.o || 0) - (b.o || 0))
+    .map(([id, s]) => ({
+      id, name: s.n, marks: Number(s.marks) || 0, exam: exams.has(s.e) ? s.e : "mine",
+      color: s.color || "", icon: s.icon || ""
+    }));
+  return [...built, ...own].filter((s) => !examId || s.exam === examId);
+}
+
+export function saveSubject(id, { exam, color, icon }) {
+  const move = isBcs(id) || exam === undefined ? undefined : exam === "mine" ? deleteField() : exam;
+  write("syllabus", { subjects: { [id]: { e: move, color, icon } } });
+}
+
+export function getTopics(examId) {
+  const syllabus = read("syllabus");
+  const own = Object.entries(syllabus.topics || {})
+    .filter(([, t]) => t && !t.f && typeof t.n === "string")
+    .sort(([, a], [, b]) => (a.o || 0) - (b.o || 0));
+  const out = [];
+  for (const subject of getSubjects(examId)) {
+    const fixed = subject.fixed ? SUBJECTS.find((s) => s.id === subject.id).topics : [];
+    const list = [...fixed, ...own.filter(([, t]) => t.s === subject.id).map(([id, t]) => [id, t.n])];
+    for (const [id, name] of list) {
+      const info = getInfo(id);
+      out.push({
+        id, name, subject, subjectId: subject.id, subjectName: subject.name, exam: subject.exam,
+        info, last: syllabus.last?.[id] || "", stage: stageNum(info.done)
+      });
+    }
+  }
+  return out;
+}
+
+// ---------- marking ----------
+
+export function updateTopic(id, patch) {
+  const out = { ...patch };
+  if (patch.done) {
+    const before = getInfo(id);
+    const done = { ...before.done, ...patch.done };
+    const n = stageNum(done);
+    out.done = done;
+    if (n >= 2 && !before.fin) out.fin = dayText(); // the day it was first finished
+    if (n > 0 && !before.due && out.due === undefined) out.due = addDays(dayText(), gaps()[0]);
+    write("topicinfo", { [id]: out });
+    write("syllabus", { ticks: { [id]: tickFor(n) || deleteField() } });
+    return;
+  }
+  write("topicinfo", { [id]: out });
+}
+
+export function setStage(id, n) {
+  updateTopic(id, { done: doneFor(n), ...(n ? {} : { due: "" }) });
+  write("syllabus", { last: { [id]: n ? dayText() : deleteField() } });
+  // One diary line per topic per day, however often you tap.
+  const key = "m_" + id + "_" + dayText().replace(/-/g, "");
+  if (n) addEntry({ id: key, type: "study", topic: id, mark: n });
+}
+
+// rating: 1 Again, 2 Hard, 3 Good, 4 Easy
+export function markStudied(id, rating, { min = 0, target = "", note = "" } = {}) {
+  const today = dayText();
+  const info = getInfo(id);
+  const last = read("syllabus").last?.[id] || "";
+  const list = gaps();
+  const at = (i) => (i < list.length ? list[i]
+    : Math.min(180, Math.round(list[list.length - 1] * 1.4 ** (i - list.length + 1))));
+
+  let round = info.round || 0;
+  let gap = 1;
+  if (rating === 1) {
+    round = 0;
+  } else {
+    gap = rating === 2 ? at(round) * 0.6 : rating === 3 ? at(round) : at(round + 1);
+    round += rating === 2 ? 0 : rating === 3 ? 1 : 2;
+    if (info.diff === 3 || info.weak) gap *= 0.75; // hard topics come back sooner
+    if (stageNum(info.done) === 4) gap *= 1.4; // mastered ones less often
+    gap = Math.max(1, Math.round(gap));
+  }
+
+  const revision = Boolean(last) && last < today;
+  const done = { ...info.done, read: true };
+  if (revision && rating > 1) {
+    const next = ["r1", "r2", "r3"].find((key) => !done[key]);
+    if (next) done[next] = true;
+  }
+  const due = addDays(today, gap);
+  updateTopic(id, {
+    done, due, round, rating,
+    count: (info.count || 0) + 1,
+    first: info.first || last || today
+  });
+  write("syllabus", { last: { [id]: today } });
+  addEntry({ type: revision ? "revise" : "study", topic: id, min, rating, target, note });
+  return { due, round };
+}
+
+// ---------- the diary ----------
+
+const logName = (t) => "log-" + dayText(new Date(t)).slice(0, 7);
+
+export function addEntry(entry) {
+  const id = entry.id || "e" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+  const t = entry.t || Date.now();
+  write(logName(t), { entries: { [id]: { ...entry, id, t } } });
+}
+
+export function updateEntry(entry) {
+  const old = getEntries().find((e) => e.id === entry.id);
+  if (old && logName(old.t) !== logName(entry.t)) deleteEntry(old);
+  write(logName(entry.t), { entries: { [entry.id]: { ...old, ...entry } } });
+}
+
+export function deleteEntry(entry) {
+  write(logName(entry.t), { entries: { [entry.id]: deleteField() } });
+}
+
+export function getEntries(from = "0000", to = "9999") {
+  return Object.keys(docs)
+    .filter((name) => name.startsWith("log-"))
+    .flatMap((name) => Object.values(docs[name].entries || {}))
+    .filter((e) => {
+      if (!e || !e.t) return false;
+      const day = dayText(new Date(e.t));
+      return day >= from && day <= to;
+    })
+    .sort((a, b) => a.t - b.t);
+}
+
+// ---------- the plan ----------
+
+export const getPlan = () => ({
+  hoursPerDay: 4, restDays: [], holidays: [], busy: [], timetable: [],
+  subjectHours: {}, goals: {}, tasks: {}, ...read("plan")
+});
+
+export const savePlan = (patch) => write("plan", patch);
+
+export function removeTasks(ids) {
+  write("plan", { tasks: Object.fromEntries(ids.map((id) => [id, deleteField()])) });
+}
+export { deleteField };
+// END OF FILE: study-data.js

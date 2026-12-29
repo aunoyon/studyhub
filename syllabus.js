@@ -1,5 +1,5 @@
 // syllabus.js - the Study tracker. Everything is in one document, users/{uid}/meta/syllabus:
-//   ticks:    { topicId: 1 Learning | 2 Revised | 3 Mastered }
+//   ticks:    { topicId: 1 Reading | 2 Revised | 3 Mastered }  (finer stages are in topicinfo)
 //   last:     { topicId: "YYYY-MM-DD" }  the day you last studied it
 //   subjects: { id: { n: name, o: order } }  your own subjects
 //   topics:   { id: { s: subjectId, n: name, o: order, p: parent folder id, f: 1 if a folder } }
@@ -10,29 +10,33 @@ import { SUBJECTS } from "./syllabus-data.js";
 import {
   $, el, button, openSheet, closeSheet, toast, colorOf, dayText, daysSince, ago
 } from "./ui.js";
+import { getInfo, stageNum, setStage, markStudied, getExams, saveSubject } from "./study-data.js";
+import { stageName, stageNames, dueTopics } from "./study.js";
+import { openTopic, openFinder, openExams } from "./topic.js";
+import { openRevise } from "./revise.js";
 import { byName, crumbs, goDown, goUpTo, viewSwitch, folderCard } from "./explorer.js";
 import { saveSettings } from "./settings.js";
-
-const LEVELS = ["Not started", "Learning", "Revised", "Mastered"];
-const REVIEW_AFTER = [0, 2, 7, 21]; // days until a topic at this level is due again
-const DUE_SHOWN = 4;
 
 let uid = null;
 let stop = null;
 let data = empty();
-let view = "bcs"; // "bcs" or "mine"
+let view = "bcs"; // the exam on screen: "bcs", "mine" or one of your own
 let path = []; // the open folder: [] or [subjectId, folderId, ...]
 let settings = {};
-let showAllDue = false;
 let justSet = null; // topic that gets the highlighter swipe
 
 function empty() {
   return { ticks: {}, last: {}, subjects: {}, topics: {} };
 }
 
-function level(id) {
-  return [1, 2, 3].includes(data.ticks[id]) ? data.ticks[id] : 0;
-}
+const level = (id) => stageNum(getInfo(id).done); // 0 to 4
+
+// Until your data arrives a saved exam may be missing; show BCS for now.
+const examNow = () => (getExams().some((e) => e.id === view) ? view : "bcs");
+const examOf = (subjectId) => {
+  const e = data.subjects[subjectId] && data.subjects[subjectId].e;
+  return getExams().some((x) => x.id === e) ? e : "mine";
+};
 
 // ---------- subjects ----------
 
@@ -79,24 +83,24 @@ function leaves(subject, folderId, seen = new Set()) {
   return childrenOf(subject, folderId).flatMap((t) => (t.folder ? leaves(subject, t.id, seen) : [t]));
 }
 
-// How many topics are at each level: [not started, learning, revised, mastered]
+// How many topics are at each stage: [not started, reading, understood, revised, mastered]
 function count(topics) {
-  const n = [0, 0, 0, 0];
+  const n = [0, 0, 0, 0, 0];
   topics.forEach((t) => { n[level(t.id)] += 1; });
   return n;
 }
 
-// Learning counts one third, Revised two thirds, Mastered in full.
+// Each stage counts one quarter more; Mastered in full.
 function score(topics) {
   if (!topics.length) return 0;
-  return topics.reduce((sum, t) => sum + level(t.id) / 3, 0) / topics.length;
+  return topics.reduce((sum, t) => sum + level(t.id) / 4, 0) / topics.length;
 }
 
 function meter(n) {
-  const total = n[0] + n[1] + n[2] + n[3] || 1;
-  const label = n[3] + " mastered, " + n[2] + " revised, " + n[1] + " learning, " + n[0] + " not started";
+  const total = n.reduce((a, b) => a + b, 0) || 1;
+  const label = [4, 3, 2, 1, 0].map((l) => n[l] + " " + stageName(l).toLowerCase()).join(", ");
   return el("span", { class: "meter", role: "img", "aria-label": label },
-    ...[3, 2, 1].map((l) => {
+    ...[4, 3, 2, 1].map((l) => {
       const part = el("span", { class: "l" + l });
       part.style.width = (n[l] / total) * 100 + "%";
       return part;
@@ -123,28 +127,16 @@ function write(patch) {
 
 function setLevel(id, value) {
   if (!uid) return;
-  data = { ...data, ticks: { ...data.ticks }, last: { ...data.last } };
   if (value) {
-    data.ticks[id] = value;
-    data.last[id] = dayText();
     justSet = id;
     setTimeout(() => { justSet = null; }, 500);
-  } else {
-    delete data.ticks[id];
-    delete data.last[id];
   }
-  render();
-  write({
-    ticks: { [id]: value || deleteField() },
-    last: { [id]: value ? dayText() : deleteField() }
-  });
+  setStage(id, value);
 }
 
 function studied(id) {
   if (!uid) return;
-  data = { ...data, last: { ...data.last, [id]: dayText() } };
-  render();
-  write({ last: { [id]: dayText() } });
+  markStudied(id, 3);
   toast("Marked as studied today.");
 }
 
@@ -196,10 +188,11 @@ const parentKey = () => (path.length > 1 ? path[path.length - 1] : "");
 function addSubject(name, names) {
   if (!name || !uid) return;
   const id = newId("s");
-  const subjects = { [id]: { n: name.slice(0, 100), o: Date.now() } };
+  const exam = examNow() === "bcs" || examNow() === "mine" ? "" : examNow(); // one of your own exams
+  const subjects = { [id]: { n: name.slice(0, 100), o: Date.now(), ...(exam ? { e: exam } : {}) } };
   const topics = newTopics(id, names);
   data = { ...data, subjects: { ...data.subjects, ...subjects }, topics: { ...data.topics, ...topics } };
-  setView("mine");
+  setView(exam || "mine");
   write(names.length ? { subjects, topics } : { subjects });
   addLog("Added a subject", null, false);
   closeSheet(render);
@@ -305,6 +298,12 @@ function subjectMenu(subject) {
       data = { ...data, subjects: { ...data.subjects, [subject.id]: { ...data.subjects[subject.id], n } } };
       write({ subjects: { [subject.id]: { n } } });
     })),
+    getExams().length > 2 ? button("menu-item", "Move to another exam", () => openSheet("Move " + subject.name,
+      getExams().filter((e) => e.id !== "bcs").map((e) => button("menu-item",
+        e.name + (e.id === examOf(subject.id) ? " (here now)" : ""), () => {
+          saveSubject(subject.id, { exam: e.id });
+          closeSheet(render);
+        })))) : null,
     button("menu-item danger", "Delete subject", () => {
       if (!window.confirm("Delete \"" + subject.name + "\" and everything inside it?")) return;
       removeTopics(subject.items.map((t) => t.id));
@@ -328,86 +327,66 @@ function sortItems(list, lastDay) {
   return copy;
 }
 
-function folderNode({ name, topics, marks, color, onOpen, onMenu }) {
+function folderNode({ name, topics, marks, color, onOpen, onMenu, look }) {
   const n = count(topics);
   const last = lastOf(topics);
-  return folderCard({
+  const card = folderCard({
     name,
-    meta: n[3] + " of " + topics.length + " mastered",
+    meta: n[4] + " of " + topics.length + " mastered",
     detail: [marks ? marks + " marks" : "", last ? "studied " + ago(last) : ""].filter(Boolean).join(", "),
     color, onOpen, onMenu,
     extra: meter(n)
   });
+  // Your own colour and icon for a subject.
+  const own = (look && data.subjects[look]) || {};
+  if (own.color) card.style.setProperty("--spine", own.color);
+  if (own.icon) card.querySelector(".folder-icon").textContent = own.icon;
+  return card;
 }
 
 function topicNode(subject, topic, asList) {
+  const info = getInfo(topic.id);
   const l = level(topic.id);
   const day = data.last[topic.id];
-  const name = el("span", { class: "topic-name l" + l + (justSet === topic.id ? " swipe" : ""), text: topic.name });
+  const name = button("topic-open", undefined, () => openTopic(topic.id));
+  name.append(el("span", { class: "topic-name l" + l + (justSet === topic.id ? " swipe" : ""), text: topic.name }));
+  const marks = [info.weak ? "weak" : "", info.doubt ? "doubt" : "", info.skip ? "skipped" : ""].filter(Boolean);
   let levels;
   if (asList) {
-    levels = el("div", { class: "levels", role: "group", "aria-label": "Level for " + topic.name },
-      ...[1, 2, 3].map((v) => button("level l" + v + (l === v ? " on" : ""), LEVELS[v],
+    levels = el("div", { class: "levels", role: "group", "aria-label": "Stage of " + topic.name },
+      ...[1, 2, 3, 4].map((v) => button("level l" + v + (l === v ? " on" : ""), stageName(v),
         () => setLevel(topic.id, l === v ? 0 : v), { "aria-pressed": String(l === v) })));
   } else {
-    levels = el("select", { class: "input level-pick", "aria-label": "Level for " + topic.name,
-      onchange: (event) => setLevel(topic.id, Number(event.target.value)) },
-    ...LEVELS.map((text, v) => el("option", { value: v, text })));
+    levels = el("select", { class: "input level-pick", "aria-label": "Stage of " + topic.name,
+      onchange: (event) => {
+        event.target.blur();
+        setLevel(topic.id, Number(event.target.value));
+      } },
+    ...stageNames().map((text, v) => el("option", { value: v, text })));
     levels.value = String(l);
   }
   let when = "Not started";
   if (l) when = day ? "Studied " + ago(day) : "No study date yet";
-  return el("div", { class: "topic" },
-    el("p", { class: "topic-head" }, name), levels,
+  const card = el("div", { class: "topic" },
+    el("p", { class: "topic-head" }, name,
+      marks.length ? el("span", { class: "flags", text: marks.join(", ") }) : null), levels,
     el("div", { class: "topic-info" },
       el("span", { class: "topic-day", text: when }),
       l && day !== dayText() ? button("link-btn", "I studied it today", () => studied(topic.id)) : null),
     topic.own ? button("app-more", "\u22ee", () => itemMenu(subject, topic), { "aria-label": "Options for " + topic.name }) : null);
+  if (info.hl) card.style.borderLeft = "5px solid " + info.hl;
+  return card;
 }
 
 // ---------- the overview ----------
 
 function renderDue() {
-  const due = [];
-  for (const subject of [...mySubjects(), ...bcsSubjects()]) {
-    for (const topic of subject.topics) {
-      const l = level(topic.id);
-      if (!l) continue;
-      const day = data.last[topic.id];
-      const waited = day ? daysSince(day) : REVIEW_AFTER[l];
-      if (waited >= REVIEW_AFTER[l]) due.push({ subject, topic, day, late: waited / REVIEW_AFTER[l] });
-    }
-  }
-  due.sort((a, b) => b.late - a.late);
-
+  const due = dueTopics().length;
   const box = $("dueBox");
-  box.replaceChildren();
-  box.classList.toggle("hidden", due.length === 0);
-  if (!due.length) return;
-  box.append(el("h3", { text: "Revise today (" + due.length + ")" }));
-  for (const { subject, topic, day } of showAllDue ? due : due.slice(0, DUE_SHOWN)) {
-    const open = button("due-name", undefined, () => {
-      const keys = [];
-      let at = subject.items.find((t) => t.id === topic.id);
-      while (at && at.parent && keys.length < 30) {
-        keys.unshift(at.parent);
-        at = subject.items.find((t) => t.id === at.parent);
-      }
-      setView(subject.own ? "mine" : "bcs");
-      openPath([subject.id, ...keys]);
-    });
-    open.append(
-      el("span", { text: topic.name }),
-      el("small", { text: subject.name + (day ? ", studied " + ago(day) : "") }));
-    box.append(el("div", { class: "due-row" }, open,
-      button("btn btn-small", "Done", () => studied(topic.id), { "aria-label": "Studied " + topic.name + " today" })));
-  }
-  if (due.length > DUE_SHOWN) {
-    box.append(button("link-btn", showAllDue ? "Show fewer" : "Show all " + due.length, () => {
-      showAllDue = !showAllDue;
-      renderDue();
-    }));
-  }
+  box.classList.toggle("hidden", !due);
+  box.replaceChildren(...(due ? [el("div", { class: "item" },
+    el("span", { class: "row-name", text: due + (due === 1 ? " topic is" : " topics are") + " due for revision" }),
+    button("btn btn-small btn-primary", "Revise", openRevise))] : []));
 }
 
 function render() {
@@ -416,11 +395,12 @@ function render() {
   // Deleted on another device: go back up.
   if (path.length && (!subject || (path.length > 1 && !folder))) goUpTo(subject ? 1 : 0);
 
-  $("segBcs").classList.toggle("on", view === "bcs");
-  $("segMine").classList.toggle("on", view === "mine");
-  $("segBcs").setAttribute("aria-pressed", String(view === "bcs"));
-  $("segMine").setAttribute("aria-pressed", String(view === "mine"));
+  const exam = examNow();
+  const examName = (e) => (e.id === "bcs" ? "BCS syllabus" : e.name);
+  $("segRow").replaceChildren(...getExams().map((e) => button(e.id === exam ? "on" : "", examName(e),
+    () => { setView(e.id); render(); }, { "aria-pressed": String(e.id === exam) })));
   $("segRow").classList.toggle("hidden", Boolean(subject));
+  $("sylLegend").replaceChildren(...[1, 2, 3, 4].map((v) => el("span", {}, el("i", { class: "l" + v }), stageName(v))));
 
   const look = settings.trackView === "grid" ? "grid" : "list";
   viewSwitch($("trackView"), look, (value) => {
@@ -431,10 +411,10 @@ function render() {
   $("trackSort").value = settings.trackSort || "mine";
   const names = path.map((id, i) => (i === 0 ? subject && subject.name
     : subject && (subject.items.find((t) => t.id === id) || {}).name) || "");
-  crumbs($("trackCrumbs"), view === "bcs" ? "BCS syllabus" : "My subjects", names, goUpTo);
+  crumbs($("trackCrumbs"), examName(getExams().find((e) => e.id === exam)), names, goUpTo);
 
-  const subjects = view === "mine" ? mySubjects() : bcsSubjects();
-  $("trackFolderBtn").classList.toggle("hidden", !subject && view === "bcs");
+  const subjects = exam === "bcs" ? bcsSubjects() : mySubjects().filter((s) => examOf(s.id) === exam);
+  $("trackFolderBtn").classList.toggle("hidden", !subject && exam === "bcs");
   $("trackFolderBtn").textContent = subject ? "New folder" : "New subject";
 
   // The summary at the top counts whatever is on screen.
@@ -442,7 +422,7 @@ function render() {
   const n = count(topics);
   $("sylTop").classList.toggle("hidden", topics.length === 0);
   if (topics.length) {
-    const percent = !subject && view === "bcs"
+    const percent = !subject && exam === "bcs"
       ? subjects.reduce((sum, s) => sum + score(s.topics) * s.marks, 0) /
         subjects.reduce((sum, s) => sum + s.marks, 0)
       : score(topics);
@@ -451,7 +431,7 @@ function render() {
       el("span", { class: "mark", text: (topics.length - n[0]) + " of " + topics.length }),
       " topics started");
     $("sylDetail").textContent = Math.round(percent * 100) + "% ready" +
-      (!subject && view === "bcs" ? " by marks" : "") + (today ? ", " + today + " studied today" : "");
+      (!subject && exam === "bcs" ? " by marks" : "") + (today ? ", " + today + " studied today" : "");
     $("sylBar").replaceChildren(meter(n));
   }
   if (subject) $("dueBox").classList.add("hidden");
@@ -480,6 +460,7 @@ function render() {
       topics: s.topics,
       marks: s.marks,
       color: colorOf(s.id),
+      look: s.id,
       onOpen: () => openPath([s.id]),
       onMenu: s.own ? () => subjectMenu(s) : null
     }));
@@ -492,12 +473,12 @@ function render() {
         : "Add your own subjects, like Mechanical or Arabic, and list their topics." }),
       button("btn btn-primary", subject ? "Add topics" : "Add subject", subject ? addTopicsSheet : openAddSubject)));
   }
-  paintFab(Boolean(subject), nodes.length > 0);
+  paintFab(Boolean(subject), nodes.length > 0, exam);
 }
 
 // The floating button: "+ Add topics" inside a folder, "+ New subject" on your own list.
-function paintFab(inside, hasItems) {
-  document.body.classList.toggle("no-add-subject", !hasItems || (!inside && view === "bcs"));
+function paintFab(inside, hasItems, exam) {
+  document.body.classList.toggle("no-add-subject", !hasItems || (!inside && exam === "bcs"));
   if (document.body.dataset.tab === "tracker") $("fab").textContent = inside ? "+ Add topics" : "+ New subject";
 }
 
@@ -532,9 +513,8 @@ export function startSyllabus(userId) {
   uid = userId;
   data = empty();
   path = [];
-  showAllDue = false;
   try {
-    view = localStorage.getItem("hub_track") === "mine" ? "mine" : "bcs";
+    view = localStorage.getItem("hub_track") || "bcs";
   } catch {
     view = "bcs";
   }
@@ -569,8 +549,10 @@ export function startSyllabus(userId) {
   );
 }
 
-$("segBcs").addEventListener("click", () => { setView("bcs"); render(); });
-$("segMine").addEventListener("click", () => { setView("mine"); render(); });
+$("findBtn").addEventListener("click", () => openFinder());
+$("doubtBtn").addEventListener("click", () => openFinder("doubt"));
+$("reviseBtn").addEventListener("click", openRevise);
+$("examListBtn").addEventListener("click", openExams);
 $("trackSort").addEventListener("change", () => {
   settings = { ...settings, trackSort: $("trackSort").value };
   saveSettings({ trackSort: settings.trackSort });

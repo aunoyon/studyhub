@@ -10,16 +10,25 @@ import { startLibrary, showApps, setLibrarySettings, openAddSheet } from "./orga
 import { startSettings, saveSettings } from "./settings.js";
 import { startSyllabus, showTracker, addHere, setTrackerSettings } from "./syllabus.js";
 import { $, openLayer, closeLayer, closeAllLayers, closeTo } from "./ui.js";
+import { startStudyData, setApps, onStudyChange } from "./study-data.js";
+import { renderToday } from "./today.js";
+import { renderPlan } from "./planner.js";
+import { renderProgress } from "./insights.js";
+import { takeShared } from "./extras.js";
 
-const TITLES = { apps: "Apps", tracker: "Study tracker", settings: "Settings" };
+const TITLES = {
+  today: "Today", apps: "Apps", tracker: "Syllabus", plan: "Plan", progress: "Progress", settings: "Settings"
+};
+const DRAW = { today: renderToday, tracker: showTracker, plan: renderPlan, progress: renderProgress };
 
 let uid = null;
 let stopWatching = null;
 let viewCount = 0; // goes up each time the viewer opens or closes
-let tab = "apps";
+let tab = "today";
+let appList = [];
 
 function setTab(name) {
-  tab = TITLES[name] ? name : "apps";
+  tab = TITLES[name] ? name : "today";
   for (const key of Object.keys(TITLES)) {
     $("tab-" + key).classList.toggle("hidden", key !== tab);
     $("nav-" + key).classList.toggle("on", key === tab);
@@ -28,22 +37,27 @@ function setTab(name) {
   }
   $("pageTitle").textContent = uid ? TITLES[tab] : "Study Hub";
   document.body.dataset.tab = tab;
-  $("fab").classList.toggle("hidden", tab === "settings");
+  $("fab").classList.toggle("hidden", tab !== "apps" && tab !== "tracker");
   $("fab").textContent = tab === "tracker" ? "+ New subject" : "+ Add apps";
   try {
-    localStorage.setItem("hub_tab", tab);
+    sessionStorage.setItem("hub_tab", tab);
   } catch {
-    // Opens on Apps next time.
+    // A reload opens on Today.
   }
-  if (tab === "tracker") showTracker();
+  drawTab();
   window.scrollTo(0, 0);
 }
 
+function drawTab() {
+  if (uid && DRAW[tab]) DRAW[tab]();
+}
+
+// A fresh start opens on Today; a reload stays where you were.
 function savedTab() {
   try {
-    return localStorage.getItem("hub_tab") || "apps";
+    return sessionStorage.getItem("hub_tab") || "today";
   } catch {
-    return "apps";
+    return "today";
   }
 }
 
@@ -94,7 +108,12 @@ for (const key of Object.keys(TITLES)) $("nav-" + key).addEventListener("click",
 });
 $("showLogBtn").addEventListener("click", () => $("logBtn").click());
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && tab === "tracker") showTracker(); // a new day
+  if (document.visibilityState === "visible") drawTab(); // it may be a new day
+});
+onStudyChange(drawTab);
+window.addEventListener("hub:open-app", (event) => {
+  const item = appList.find((a) => a.id === event.detail);
+  if (item) openViewer(item);
 });
 watchSync(showSync);
 
@@ -107,6 +126,8 @@ watchAuth((user) => {
   stopOffline();
   hideViewer();
   startLibrary(uid, { open: openViewer });
+  appList = [];
+  startStudyData(uid);
   startSettings(uid, (value) => {
     setLibrarySettings(value);
     setTrackerSettings(value);
@@ -115,8 +136,15 @@ watchAuth((user) => {
   startBackup(uid);
   setTab(savedTab());
   if (!uid) return;
+  let shared = false;
   stopWatching = watchApps(uid, (list) => {
+    appList = list;
+    setApps(list);
     showApps(list);
+    if (!shared) {
+      shared = true;
+      takeShared().catch((err) => addLog("Could not read the shared file", err, true));
+    }
     keepOffline(uid, list);
     dailyBackup();
   });

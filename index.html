@@ -12,6 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
   <link rel="apple-touch-icon" href="./icon.svg">
   <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./study.css">
   <script>
     // Use the last theme at once, so a dark screen does not flash white.
     (function () {
@@ -42,6 +43,9 @@
     <div class="top-actions">
       <button id="installBtn" class="btn btn-primary btn-small hidden" type="button">Install</button>
       <button id="logBtn" class="btn btn-small log-btn" type="button">Log <span id="logBadge" class="badge hidden">0</span></button>
+      <button id="nav-settings" class="icon-btn gear" type="button" aria-label="Settings">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg>
+      </button>
     </div>
   </header>
 
@@ -59,7 +63,11 @@
     </section>
 
     <section id="homeView" class="hidden">
-      <div id="tab-apps">
+      <div id="tab-today"></div>
+      <div id="tab-plan" class="hidden"></div>
+      <div id="tab-progress" class="hidden"></div>
+
+      <div id="tab-apps" class="hidden">
         <input id="hubSearch" class="input search" type="search" placeholder="Search your apps" aria-label="Search your apps">
         <nav id="appCrumbs" class="crumbs hidden" aria-label="Folder path"></nav>
         <div id="viewRow" class="view-row hidden">
@@ -76,10 +84,7 @@
       </div>
 
       <div id="tab-tracker" class="hidden">
-        <div id="segRow" class="segmented" role="group" aria-label="Which subjects">
-          <button id="segBcs" type="button">BCS syllabus</button>
-          <button id="segMine" type="button">My subjects</button>
-        </div>
+        <div id="segRow" class="segmented" role="group" aria-label="Which exam"></div>
         <nav id="trackCrumbs" class="crumbs hidden" aria-label="Folder path"></nav>
         <div class="view-row">
           <select id="trackSort" aria-label="Sort subjects and topics">
@@ -91,6 +96,12 @@
           <button id="trackFolderBtn" class="link-btn" type="button">New subject</button>
           <div id="trackView" class="switch" role="group" aria-label="View"></div>
         </div>
+        <div class="tool-row">
+          <button id="findBtn" class="link-btn" type="button">Find topics</button>
+          <button id="doubtBtn" class="link-btn" type="button">Doubt list</button>
+          <button id="reviseBtn" class="link-btn" type="button">Revision</button>
+          <button id="examListBtn" class="link-btn" type="button">Exams</button>
+        </div>
         <div id="sylTop" class="summary">
           <p id="sylSummary" class="big"></p>
           <div class="summary-row">
@@ -98,7 +109,7 @@
             <span id="sylSync" class="sync-pill hidden"></span>
           </div>
           <div id="sylBar"></div>
-          <p class="legend"><span><i class="l1"></i>Learning</span><span><i class="l2"></i>Revised</span><span><i class="l3"></i>Mastered</span></p>
+          <p id="sylLegend" class="legend"></p>
         </div>
         <p id="sylStatus" class="status-msg" aria-live="polite"></p>
         <div id="dueBox" class="due hidden"></div>
@@ -125,6 +136,23 @@
               <option value="20">Extra large</option>
             </select>
           </label>
+          <label class="field">
+            <span class="field-label">Colour theme</span>
+            <select id="paletteSelect" class="input"></select>
+          </label>
+          <label class="field">
+            <span class="field-label">Or pick your own colour</span>
+            <input id="accentInput" class="input" type="color" value="#2f46b0">
+          </label>
+          <div class="btn-row"><button id="accentReset" class="btn" type="button">Back to notebook blue</button></div>
+        </section>
+
+        <section class="group">
+          <h3>Study</h3>
+          <div class="btn-row">
+            <button id="examsBtn" class="btn" type="button">Exams and subjects</button>
+            <button id="stagesBtn" class="btn" type="button">Stage names and colours</button>
+          </div>
         </section>
 
         <section class="group">
@@ -179,17 +207,25 @@
   <button id="fab" class="fab" type="button">+ Add apps</button>
 
   <nav class="tabbar" aria-label="Screens">
+    <button id="nav-today" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2"/></svg>
+      <span>Today</span>
+    </button>
     <button id="nav-apps" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM8 4h4v16H8zM13.5 5.2l3.8-1 3.9 14.6-3.8 1z"/></svg>
       <span>Apps</span>
     </button>
     <button id="nav-tracker" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6h9M11 12h9M11 18h9M3.5 6l1.5 1.5L8 4.5M3.5 12l1.5 1.5 3-3M3.5 18l1.5 1.5 3-3"/></svg>
-      <span>Tracker</span>
+      <span>Syllabus</span>
     </button>
-    <button id="nav-settings" type="button">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4"/></svg>
-      <span>Settings</span>
+    <button id="nav-plan" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10.5h16M8 3v5M16 3v5"/></svg>
+      <span>Plan</span>
+    </button>
+    <button id="nav-progress" type="button">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V5M19 20v-5"/></svg>
+      <span>Progress</span>
     </button>
   </nav>
 

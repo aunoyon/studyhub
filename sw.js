@@ -1,9 +1,11 @@
-const CACHE_NAME = "studyhub-v9";
+const CACHE_NAME = "studyhub-v10";
+const SHARE_CACHE = "studyhub-shared"; // files shared into the app wait here
 
 const APP_FILES = [
   "./",
   "./index.html",
   "./style.css",
+  "./study.css",
   "./app.js",
   "./firebase.js",
   "./config.js",
@@ -25,6 +27,15 @@ const APP_FILES = [
   "./organize.js",
   "./syllabus.js",
   "./syllabus-data.js",
+  "./study-data.js",
+  "./study.js",
+  "./topic.js",
+  "./session.js",
+  "./revise.js",
+  "./planner.js",
+  "./today.js",
+  "./insights.js",
+  "./extras.js",
   "./fonts/hind-siliguri-latin-400-normal.woff2",
   "./fonts/hind-siliguri-latin-600-normal.woff2",
   "./fonts/hind-siliguri-bengali-400-normal.woff2",
@@ -67,7 +78,7 @@ self.addEventListener("activate", (event) => {
       const keys = await caches.keys();
       await Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key !== CACHE_NAME && key !== SHARE_CACHE)
           .map((key) => caches.delete(key))
       );
       await self.clients.claim();
@@ -75,8 +86,31 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+// "Share" from WhatsApp or Files sends the file here; the app picks it up next.
+async function keepShared(request) {
+  try {
+    const form = await request.formData();
+    const cache = await caches.open(SHARE_CACHE);
+    let n = 0;
+    for (const file of form.getAll("files")) {
+      if (!(file instanceof File)) continue;
+      n += 1;
+      await cache.put("./shared-" + Date.now() + "-" + n, new Response(file, {
+        headers: { "content-type": file.type || "text/html", "x-name": encodeURIComponent(file.name) }
+      }));
+    }
+  } catch {
+    // Nothing usable was sent; just open the app.
+  }
+  return Response.redirect("./", 303);
+}
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
+  if (request.method === "POST" && new URL(request.url).pathname.endsWith("/share-target")) {
+    event.respondWith(keepShared(request));
+    return;
+  }
   if (request.method !== "GET") return;
 
   const url = new URL(request.url);

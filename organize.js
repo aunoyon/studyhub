@@ -6,6 +6,8 @@ import { saveSettings } from "./settings.js";
 import { addLog } from "./app.js";
 import { $, el, button, openSheet, closeSheet, toast, monogram, colorOf, dayText, ago } from "./ui.js";
 import { byName, crumbs, goDown, goUpTo, viewSwitch, folderCard } from "./explorer.js";
+import { getTopics, getSubjects, onStudyChange } from "./study-data.js";
+import { progressOf } from "./study.js";
 
 const RECENT_SHOWN = 8;
 
@@ -295,7 +297,8 @@ async function nameFor(file) {
   return file.name.replace(/\.html?$/i, "").replace(/[_-]+/g, " ").trim() || "New app";
 }
 
-export function openAddSheet() {
+// "ready" holds files that were dropped, pasted or shared into the app.
+export function openAddSheet(ready) {
   if (!uid) return;
   let chosen = [];
   const list = el("div", { class: "picked" });
@@ -308,8 +311,7 @@ export function openAddSheet() {
     "aria-label": "Choose HTML files"
   });
 
-  files.addEventListener("change", async () => {
-    const all = Array.from(files.files);
+  const choose = async (all) => {
     const good = all.filter(isHtmlFile);
     chosen = await Promise.all(good.map(async (file) => ({
       file,
@@ -321,7 +323,8 @@ export function openAddSheet() {
     }
     add.disabled = chosen.length === 0;
     add.textContent = chosen.length > 1 ? "Add " + chosen.length + " apps" : "Add app";
-  });
+  };
+  files.addEventListener("change", () => choose(Array.from(files.files)));
 
   const onSubmit = async (event) => {
     event.preventDefault();
@@ -355,6 +358,7 @@ export function openAddSheet() {
   openSheet("Add apps", el("form", { class: "sheet-form", onsubmit: onSubmit },
     el("p", { class: "muted", text: "Pick one or many .html files. Each gets its page title as its name." }),
     files, list, el("p", { class: "field-label", text: "Folder" }), picker, add));
+  if (Array.isArray(ready)) choose(ready);
 }
 
 // ---------- the screen ----------
@@ -386,6 +390,27 @@ function sortedFolders(list) {
   return value ? list.slice().sort((a, b) => newest(b, value) - newest(a, value)) : list;
 }
 
+// How far you are with the topics this folder is for: topics linked to its apps,
+// or else the subject with the same name.
+function folderProgress(p) {
+  const ids = new Set(apps.filter((a) => inside(a, p)).map((a) => a.id));
+  let topics = getTopics().filter((t) => t.info.apps.some((a) => ids.has(a)));
+  if (!topics.length) {
+    const subject = getSubjects().find((s) => s.name.toLowerCase() === leafName(p).toLowerCase());
+    if (subject) topics = getTopics(subject.exam).filter((t) => t.subjectId === subject.id);
+  }
+  return topics.length ? Math.round(progressOf(topics) * 100) : undefined;
+}
+
+function folderBar(p) {
+  const percent = folderProgress(p);
+  if (percent === undefined) return undefined;
+  const bar = el("span", { class: "app-progress" },
+    el("span", { class: "track" }, el("span")), el("span", { text: percent + "%" }));
+  bar.style.setProperty("--done", percent + "%");
+  return bar;
+}
+
 function folderNode(p, showWhere) {
   const subs = folders().filter((other) => parentOf(other) === p).length;
   const count = apps.filter((a) => inside(a, p)).length;
@@ -397,7 +422,8 @@ function folderNode(p, showWhere) {
     detail: showWhere && parentOf(p) ? "in " + parentOf(p).split("/").join(" / ") : "",
     color: colorOf(p),
     onOpen: () => openFolder(p),
-    onMenu: () => folderMenu(p)
+    onMenu: () => folderMenu(p),
+    extra: folderBar(p)
   });
 }
 
@@ -480,6 +506,7 @@ export function startLibrary(userId, handlers) {
   render();
 }
 
+onStudyChange(() => { if (apps) render(); }); // folder progress bars
 $("hubSearch").addEventListener("input", render);
 $("sortSelect").addEventListener("change", () => {
   settings = { ...settings, sort: $("sortSelect").value };
