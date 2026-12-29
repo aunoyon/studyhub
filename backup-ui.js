@@ -1,13 +1,13 @@
 // backup-ui.js - the buttons in the "Backup and trash" card
 import { addLog } from "./app.js";
 import {
-  today, listSnapshots, makeDailySnapshot, restoreSnapshot, eraseDevice
+  today, listSnapshots, makeDailySnapshot, restoreSnapshot, eraseDevice, deleteAllData
 } from "./backup.js";
 import { buildExport, parseBackup, importBackup } from "./transfer.js";
 import { openTrash, closeTrash } from "./trash.js";
 
 const $ = (id) => document.getElementById(id);
-const BUTTONS = ["restoreBtn", "exportBtn", "importBtn", "trashBtn", "eraseBtn"];
+const BUTTONS = ["restoreBtn", "exportBtn", "importBtn", "trashBtn", "eraseBtn", "freshBtn"];
 
 let uid = null;
 let doneFor = ""; // user + date that already has a backup
@@ -146,6 +146,22 @@ $("eraseBtn").addEventListener("click", () => {
   if (!window.confirm(question)) return;
   run("Erasing...", async () => {
     if (!(await eraseDevice())) showStatus("Nothing was erased.", "");
+  });
+});
+
+$("freshBtn").addEventListener("click", () => {
+  const typed = window.prompt(
+    "This permanently deletes ALL your apps, progress, marks, plan, diary, settings and backups, " +
+    "on every device. Export everything first. Close Study Hub on your other devices.\n\n" +
+    "Type DELETE to continue."
+  );
+  if (typed === null) return;
+  if (typed.trim().toUpperCase() !== "DELETE") return showStatus("Nothing was deleted.", "");
+  run("Deleting everything. Keep this open...", async (user) => {
+    if (!(await deleteAllData(user))) {
+      return showStatus("Still deleting. Stay online, then tap Start fresh again.", "error");
+    }
+    await eraseDevice();
   });
 });
 

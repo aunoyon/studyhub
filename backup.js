@@ -5,7 +5,7 @@ import {
 import { flushAll } from "./progress.js";
 import { addLog } from "./app.js";
 import {
-  userCollection, readServer, readApps, readProgress, gzipPieces, gunzipPieces,
+  userCollection, needInternet, readServer, readApps, readProgress, gzipPieces, gunzipPieces,
   kvData, keyId, send, waitSaved, withTimeout, readStudy
 } from "./backup-data.js";
 
@@ -124,6 +124,26 @@ export async function restoreSnapshot(uid, date) {
     }
   }
   return waitSaved(15000);
+}
+
+// Deletes apps, progress, study data, settings and backups from the account.
+// Returns false if the server has not confirmed it yet.
+export async function deleteAllData(uid) {
+  flushAll();
+  needInternet();
+  const gone = (ref) => send(deleteDoc(ref), "Could not delete everything");
+  const list = async (...path) => (await readServer(userCollection(uid, ...path))).docs;
+  // Pieces first, so that an interrupted reset can simply be run again.
+  for (const name of ["apps", "snapshots"]) {
+    for (const item of await list(name)) {
+      for (const part of name === "apps" ? ["chunks", "kv"] : ["chunks"]) {
+        (await list(name, item.id, part)).forEach((piece) => gone(piece.ref));
+      }
+      gone(item.ref);
+    }
+  }
+  (await list("meta")).forEach((item) => gone(item.ref));
+  return waitSaved(60000);
 }
 
 function removeHubFlags() {
