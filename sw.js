@@ -1,4 +1,4 @@
-const CACHE_NAME = "studyhub-v11";
+const CACHE_NAME = "studyhub-v12";
 const SHARE_CACHE = "studyhub-shared"; // files shared into the app wait here
 
 const APP_FILES = [

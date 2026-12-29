@@ -109,50 +109,114 @@ export function getInfo(id) {
 }
 
 // ---------- exams, subjects, topics ----------
+// The built-in BCS list is in syllabus-data.js. Your changes to it (rename, marks,
+// move, delete) are saved under the same id, on top of the built-in one.
 
 const isBcs = (id) => SUBJECTS.some((s) => s.id === id);
+const BUILTIN_TOPICS = SUBJECTS.flatMap((s) => s.topics.map(([id]) => id));
+export const isBuiltinTopic = (id) => BUILTIN_TOPICS.includes(id);
+const BUILTIN_EXAMS = ["bcs", "mine"];
 
 export function getExams() {
   const saved = read("exams");
-  const built = [["bcs", "BCS"], ["mine", "My subjects"]].map(([id, name]) =>
-    ({ id, name: saved[id]?.name || name, date: saved[id]?.date || "" }));
+  const built = [["bcs", "BCS"], ["mine", "My subjects"]]
+    .filter(([id]) => !saved[id]?.del)
+    .map(([id, name]) => ({ id, name: saved[id]?.name || name, date: saved[id]?.date || "" }));
   const own = Object.entries(saved)
-    .filter(([id, e]) => id !== "bcs" && id !== "mine" && e?.name)
+    .filter(([id, e]) => !BUILTIN_EXAMS.includes(id) && e?.name)
     .map(([id, e]) => ({ id, name: e.name, date: e.date || "" }))
     .sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
-  return [...built, ...own];
+  const all = [...built, ...own];
+  return all.length ? all : [{ id: "mine", name: "My subjects", date: "" }];
 }
 
 export function saveExam(id, { name, date }) {
   write("exams", { [id || "x" + Date.now().toString(36)]: { name, date } });
 }
 
-export function deleteExam(id) {
-  if (id === "bcs" || id === "mine") return;
-  for (const subject of getSubjects(id)) saveSubject(subject.id, { exam: "mine" });
-  write("exams", { [id]: deleteField() });
+// moveTo: the exam that takes over its subjects. Without it they are deleted too.
+export function deleteExam(id, moveTo) {
+  if (getExams().length < 2) return;
+  for (const subject of getSubjects(id)) {
+    if (moveTo) saveSubject(subject.id, { exam: moveTo });
+    else removeSubject(subject.id);
+  }
+  write("exams", { [id]: BUILTIN_EXAMS.includes(id) ? { del: 1 } : deleteField() });
 }
 
-export function getSubjects(examId) {
-  const saved = read("syllabus").subjects || {};
-  const exams = new Set(getExams().map((e) => e.id));
-  const built = SUBJECTS.map((s) => ({
-    id: s.id, name: s.name, marks: s.marks, exam: "bcs", fixed: true,
-    color: saved[s.id]?.color || "", icon: saved[s.id]?.icon || ""
-  }));
+// Every subject. The tracker passes its own copy of the syllabus.
+export function allSubjects(syllabus = read("syllabus")) {
+  const saved = syllabus.subjects || {};
+  const exams = getExams().map((e) => e.id);
+  const examFor = (id) => (exams.includes(id) ? id : exams.includes("mine") ? "mine" : exams[0]);
+  const look = (s) => ({ color: s.color || "", icon: s.icon || "" });
+  const built = SUBJECTS.map((s, o) => {
+    const mine = saved[s.id] || {};
+    return mine.del ? null : {
+      id: s.id, name: mine.n || s.name, marks: Number(mine.marks ?? s.marks) || 0,
+      exam: examFor(mine.e || "bcs"), o, ...look(mine)
+    };
+  }).filter(Boolean);
   const own = Object.entries(saved)
     .filter(([id, s]) => !isBcs(id) && typeof s?.n === "string")
     .sort(([, a], [, b]) => (a.o || 0) - (b.o || 0))
     .map(([id, s]) => ({
-      id, name: s.n, marks: Number(s.marks) || 0, exam: exams.has(s.e) ? s.e : "mine",
-      color: s.color || "", icon: s.icon || ""
+      id, name: s.n, marks: Number(s.marks) || 0, exam: examFor(s.e || "mine"), o: s.o || 0, ...look(s)
     }));
-  return [...built, ...own].filter((s) => !examId || s.exam === examId);
+  return [...built, ...own];
 }
 
-export function saveSubject(id, { exam, color, icon }) {
-  const move = isBcs(id) || exam === undefined ? undefined : exam === "mine" ? deleteField() : exam;
-  write("syllabus", { subjects: { [id]: { e: move, color, icon } } });
+export const getSubjects = (examId) => allSubjects().filter((s) => !examId || s.exam === examId);
+
+export function saveSubject(id, { exam, color, icon, n, marks }) {
+  const home = isBcs(id) ? "bcs" : "mine";
+  const move = exam === undefined ? undefined : exam === home ? deleteField() : exam;
+  write("syllabus", { subjects: { [id]: { e: move, color, icon, n, marks } } });
+}
+
+// Deletes a subject and everything you added inside it. A built-in one is only
+// hidden, so it can be brought back.
+export function removeSubject(id) {
+  const patch = { subjects: { [id]: isBcs(id) ? { del: 1 } : deleteField() }, topics: {}, ticks: {}, last: {} };
+  for (const [topicId, t] of Object.entries(read("syllabus").topics || {})) {
+    if (t?.s !== id) continue;
+    patch.topics[topicId] = deleteField();
+    patch.ticks[topicId] = deleteField();
+    patch.last[topicId] = deleteField();
+  }
+  write("syllabus", patch);
+}
+
+// The topics that came with a built-in subject, with your changes.
+export function builtinTopics(subjectId, syllabus = read("syllabus")) {
+  const saved = syllabus.topics || {};
+  const subject = SUBJECTS.find((s) => s.id === subjectId);
+  return (subject ? subject.topics : [])
+    .map(([id, name], o) => ({ id, name: saved[id]?.n || name, parent: saved[id]?.p || "", o }))
+    .filter((t) => !saved[t.id]?.del);
+}
+
+function builtinEdits() {
+  const syllabus = read("syllabus");
+  const undo = (saved = {}, ids, keys) => Object.fromEntries(ids.flatMap((id) => {
+    const found = keys.filter((key) => saved[id]?.[key] !== undefined);
+    return found.length ? [[id, Object.fromEntries(found.map((key) => [key, deleteField()]))]] : [];
+  }));
+  return {
+    subjects: undo(syllabus.subjects, SUBJECTS.map((s) => s.id), ["n", "marks", "e", "del"]),
+    topics: undo(syllabus.topics, BUILTIN_TOPICS, ["n", "p", "del"])
+  };
+}
+
+export function builtinChanged() {
+  const edits = builtinEdits();
+  return Boolean(Object.keys(edits.subjects).length || Object.keys(edits.topics).length || read("exams").bcs?.del);
+}
+
+export function restoreBuiltin() {
+  const hidden = read("exams").bcs?.del;
+  write("syllabus", builtinEdits());
+  if (hidden) write("exams", { bcs: { del: deleteField() } });
 }
 
 export function getTopics(examId) {
@@ -162,8 +226,10 @@ export function getTopics(examId) {
     .sort(([, a], [, b]) => (a.o || 0) - (b.o || 0));
   const out = [];
   for (const subject of getSubjects(examId)) {
-    const fixed = subject.fixed ? SUBJECTS.find((s) => s.id === subject.id).topics : [];
-    const list = [...fixed, ...own.filter(([, t]) => t.s === subject.id).map(([id, t]) => [id, t.n])];
+    const list = [
+      ...builtinTopics(subject.id, syllabus).map((t) => [t.id, t.name]),
+      ...own.filter(([, t]) => t.s === subject.id).map(([id, t]) => [id, t.n])
+    ];
     for (const [id, name] of list) {
       const info = getInfo(id);
       out.push({

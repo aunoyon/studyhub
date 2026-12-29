@@ -2,7 +2,7 @@
 import { el, button, openSheet, closeSheet, toast, dayText } from "./ui.js";
 import {
   getTopics, getSubjects, getExams, getEntries, getApps, updateTopic, setStage, markStudied,
-  saveExam, deleteExam, saveSubject, getSettings, deleteField
+  saveExam, deleteExam, saveSubject, getSettings, deleteField, builtinChanged, restoreBuiltin
 } from "./study-data.js";
 import { saveSettings } from "./settings.js";
 import {
@@ -142,14 +142,29 @@ export function openFinder(mark = "") {
 
 // ---------- exams and subjects ----------
 
+// Delete an exam with everything in it, or keep its subjects in another one.
+function examDeleteButtons(exam, exams) {
+  const count = getSubjects(exam.id).length;
+  const others = exams.filter((e) => e.id !== exam.id);
+  const other = others.find((e) => e.id === "mine") || others[0];
+  const back = exam.id === "bcs" ? "\n\nThe original BCS list can be brought back from this screen." : "";
+  const ask = (question, moveTo) => { if (window.confirm(question)) deleteExam(exam.id, moveTo); };
+  return row(
+    btn(count ? "Delete exam and its subjects" : "Delete exam", () =>
+      ask("Delete \"" + exam.name + "\"" + (count ? " and its " + count + " subjects with all topics?" : "?") + back), "btn-danger"),
+    count ? btn("Delete exam, keep subjects", () =>
+      ask("Delete \"" + exam.name + "\"? Its subjects move to " + other.name + ".", other.id)) : null);
+}
+
 export function openExams() {
   openPage("Exams and subjects", () => {
     const rewards = getSettings().rewards || {};
+    const exams = getExams();
     const name = input("text", "", "New exam name, e.g. Lecturer viva");
     const date = input("date", "", "Exam date");
     return [
-      muted("Give each exam a date to see the countdown. To add a subject to an exam, open that exam on the Syllabus screen."),
-      ...getExams().map((exam) => box(null,
+      muted("Change any name here. To delete a subject or topic, or add new ones, tap \u22ee or the + buttons on the Syllabus screen."),
+      ...exams.map((exam) => box(null,
         field("Exam name", input("text", exam.name, "Exam name", (v) => v && saveExam(exam.id, { name: v }))),
         field("Exam date", input("date", exam.date, "Exam date", (v) => saveExam(exam.id, { date: v }))),
         ...getSubjects(exam.id).map((s) => {
@@ -157,17 +172,19 @@ export function openExams() {
           icon.maxLength = 4;
           return el("div", { class: "subject-edit" },
             input("color", s.color || "#2f46b0", "Colour of " + s.name, (v) => saveSubject(s.id, { color: v })),
-            icon, el("span", { text: s.name }),
+            icon,
+            input("text", s.name, "Subject name", (v) => v && saveSubject(s.id, { n: v.slice(0, 100) })),
             input("text", rewards[s.id] || "", "My reward for finishing it", (v) => saveSettings({ rewards: { [s.id]: v } })));
         }),
-        exam.id === "bcs" || exam.id === "mine" ? null : btn("Delete exam", () => {
-          if (window.confirm("Delete the exam \"" + exam.name + "\"? Its subjects move to My subjects.")) deleteExam(exam.id);
-        }, "btn-danger"))),
+        exams.length > 1 ? examDeleteButtons(exam, exams) : null)),
       box("Add an exam", name, date, button("btn btn-primary", "Add exam", () => {
         if (!name.value.trim()) return toast("Write the exam name first.");
         saveExam("", { name: name.value.trim(), date: date.value });
         document.activeElement.blur();
-      }))
+      })),
+      builtinChanged() ? box("Original BCS list",
+        muted("Brings back the BCS subjects and topics you deleted, renamed or moved. Your own items stay."),
+        btn("Bring it back", () => { if (window.confirm("Bring back the original BCS list?")) restoreBuiltin(); })) : null
     ];
   });
 }

@@ -166,7 +166,7 @@ button.shelf-head[aria-expanded="false"]::after { content: "▸"; }
 
 .topic { position: relative; min-width: 0; padding: .6rem .7rem .2rem; border: 1px solid var(--line); border-radius: .8rem; background: var(--card); }
 .topic-head { padding-right: 2rem; overflow-wrap: anywhere; }
-.topic .app-more { top: .1rem; }
+.topic .app-more, .as-list .grid .topic .app-more { top: .1rem; height: 2.1rem; transform: none; }
 .level-pick { margin-top: .5rem; }
 .topic-name { padding: 0 .15rem; font-weight: 600; background-repeat: no-repeat; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .topic-name.l1 { background-image: linear-gradient(transparent 46%, var(--s1) 46%, var(--s1) 90%, transparent 90%); }

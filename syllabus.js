@@ -3,14 +3,17 @@
 //   last:     { topicId: "YYYY-MM-DD" }  the day you last studied it
 //   subjects: { id: { n: name, o: order } }  your own subjects
 //   topics:   { id: { s: subjectId, n: name, o: order, p: parent folder id, f: 1 if a folder } }
+// A built-in BCS id holds only your changes to it (n, p, marks, del).
 // Each change writes only its own fields, so one device cannot wipe another's work.
 import { db, doc, setDoc, onSnapshot, deleteField } from "./firebase.js";
 import { addLog } from "./app.js";
-import { SUBJECTS } from "./syllabus-data.js";
 import {
   $, el, button, openSheet, closeSheet, toast, colorOf, dayText, daysSince, ago
 } from "./ui.js";
-import { getInfo, stageNum, setStage, markStudied, getExams, saveSubject } from "./study-data.js";
+import {
+  getInfo, stageNum, setStage, markStudied, getExams, saveSubject,
+  allSubjects, builtinTopics, isBuiltinTopic, removeSubject
+} from "./study-data.js";
 import { stageName, stageNames, dueTopics } from "./study.js";
 import { openTopic, openFinder, openExams } from "./topic.js";
 import { openRevise } from "./revise.js";
@@ -31,11 +34,10 @@ function empty() {
 
 const level = (id) => stageNum(getInfo(id).done); // 0 to 4
 
-// Until your data arrives a saved exam may be missing; show BCS for now.
-const examNow = () => (getExams().some((e) => e.id === view) ? view : "bcs");
-const examOf = (subjectId) => {
-  const e = data.subjects[subjectId] && data.subjects[subjectId].e;
-  return getExams().some((x) => x.id === e) ? e : "mine";
+// The exam on screen may have been deleted; then show the first one.
+const examNow = () => {
+  const exams = getExams();
+  return exams.some((e) => e.id === view) ? view : exams[0].id;
 };
 
 // ---------- subjects ----------
@@ -47,32 +49,20 @@ function ownItems(subjectId) {
   return Object.entries(data.topics)
     .filter(([, t]) => t && t.s === subjectId && typeof t.n === "string")
     .sort(byOrder)
-    .map(([id, t]) => ({ id, name: t.n, own: true, folder: Boolean(t.f), parent: t.p || "", o: t.o || 0 }));
+    .map(([id, t]) => ({ id, name: t.n, folder: Boolean(t.f), parent: t.p || "", o: t.o || 0 }));
 }
 
-function subjectFrom(id, name, marks, fixed, own, o = 0) {
-  const items = [...fixed, ...ownItems(id)];
+function subjectFrom(subject) {
+  const fixed = builtinTopics(subject.id, data).map((t) => ({ ...t, folder: false }));
+  const items = [...fixed, ...ownItems(subject.id)];
   const folderIds = new Set(items.filter((t) => t.folder).map((t) => t.id));
   // Anything whose folder is gone shows at the top of the subject.
   items.forEach((t) => { if (!folderIds.has(t.parent)) t.parent = ""; });
-  return { id, name, marks, own, o, items, topics: items.filter((t) => !t.folder) };
+  return { ...subject, items, topics: items.filter((t) => !t.folder) };
 }
 
-function bcsSubjects() {
-  return SUBJECTS.map((s) => subjectFrom(s.id, s.name, s.marks,
-    s.topics.map(([id, name], i) => ({ id, name, own: false, folder: false, parent: "", o: i })), false));
-}
-
-function mySubjects() {
-  return Object.entries(data.subjects)
-    .filter(([, s]) => s && typeof s.n === "string")
-    .sort(byOrder)
-    .map(([id, s]) => subjectFrom(id, s.n, undefined, [], true, s.o));
-}
-
-function findSubject(id) {
-  return [...mySubjects(), ...bcsSubjects()].find((s) => s.id === id);
-}
+const subjectList = () => allSubjects(data).map(subjectFrom);
+const findSubject = (id) => subjectList().find((s) => s.id === id);
 
 const childrenOf = (subject, folderId) => subject.items.filter((t) => t.parent === folderId);
 
@@ -153,11 +143,17 @@ function newTopics(subjectId, names) {
   return out;
 }
 
+// A built-in topic is only hidden (its marks stay); your own are removed for good.
 function removeTopics(ids) {
   if (!ids.length) return;
   const patch = { topics: {}, ticks: {}, last: {} };
   data = structuredClone(data);
   for (const id of ids) {
+    if (isBuiltinTopic(id)) {
+      data.topics[id] = { ...data.topics[id], del: 1 };
+      patch.topics[id] = { del: 1 };
+      continue;
+    }
     delete data.topics[id];
     delete data.ticks[id];
     delete data.last[id];
@@ -165,6 +161,8 @@ function removeTopics(ids) {
     patch.ticks[id] = deleteField();
     patch.last[id] = deleteField();
   }
+  // An empty map in a merge write would wipe the saved one.
+  for (const key of Object.keys(patch)) if (!Object.keys(patch[key]).length) delete patch[key];
   write(patch);
 }
 
@@ -188,11 +186,11 @@ const parentKey = () => (path.length > 1 ? path[path.length - 1] : "");
 function addSubject(name, names) {
   if (!name || !uid) return;
   const id = newId("s");
-  const exam = examNow() === "bcs" || examNow() === "mine" ? "" : examNow(); // one of your own exams
-  const subjects = { [id]: { n: name.slice(0, 100), o: Date.now(), ...(exam ? { e: exam } : {}) } };
+  const exam = examNow();
+  const subjects = { [id]: { n: name.slice(0, 100), o: Date.now(), ...(exam === "mine" ? {} : { e: exam }) } };
   const topics = newTopics(id, names);
   data = { ...data, subjects: { ...data.subjects, ...subjects }, topics: { ...data.topics, ...topics } };
-  setView(exam || "mine");
+  setView(exam);
   write(names.length ? { subjects, topics } : { subjects });
   addLog("Added a subject", null, false);
   closeSheet(render);
@@ -291,25 +289,36 @@ function itemMenu(subject, item) {
     }));
 }
 
+function changeSubject(id, patch) {
+  data = { ...data, subjects: { ...data.subjects, [id]: { ...data.subjects[id], ...patch } } };
+  write({ subjects: { [id]: patch } });
+}
+
+function marksSheet(subject) {
+  const input = el("input", { class: "input", type: "number", min: "0", value: subject.marks || "", placeholder: "Marks", "aria-label": "Marks" });
+  openSheet("Marks of " + subject.name, form(() => {
+    if (!uid) return;
+    changeSubject(subject.id, { marks: Math.max(0, Number(input.value) || 0) });
+    closeSheet(render);
+  }, input, submit("Save marks")));
+  input.focus();
+}
+
 function subjectMenu(subject) {
+  const others = getExams().filter((e) => e.id !== subject.exam);
   openSheet(subject.name,
     button("menu-item", "Open", () => closeSheet(() => openPath([subject.id]))),
-    button("menu-item", "Rename", () => nameSheet("Rename subject", subject.name, "Save name", (n) => {
-      data = { ...data, subjects: { ...data.subjects, [subject.id]: { ...data.subjects[subject.id], n } } };
-      write({ subjects: { [subject.id]: { n } } });
-    })),
-    getExams().length > 2 ? button("menu-item", "Move to another exam", () => openSheet("Move " + subject.name,
-      getExams().filter((e) => e.id !== "bcs").map((e) => button("menu-item",
-        e.name + (e.id === examOf(subject.id) ? " (here now)" : ""), () => {
-          saveSubject(subject.id, { exam: e.id });
-          closeSheet(render);
-        })))) : null,
+    button("menu-item", "Rename", () => nameSheet("Rename subject", subject.name, "Save name",
+      (n) => changeSubject(subject.id, { n }))),
+    button("menu-item", "Change marks", () => marksSheet(subject)),
+    others.length ? button("menu-item", "Move to another exam", () => openSheet("Move " + subject.name,
+      others.map((e) => button("menu-item", e.name, () => {
+        saveSubject(subject.id, { exam: e.id });
+        closeSheet(render);
+      })))) : null,
     button("menu-item danger", "Delete subject", () => {
       if (!window.confirm("Delete \"" + subject.name + "\" and everything inside it?")) return;
-      removeTopics(subject.items.map((t) => t.id));
-      data = structuredClone(data);
-      delete data.subjects[subject.id];
-      write({ subjects: { [subject.id]: deleteField() } });
+      removeSubject(subject.id);
       closeSheet(render);
     }));
 }
@@ -373,7 +382,7 @@ function topicNode(subject, topic, asList) {
     el("div", { class: "topic-info" },
       el("span", { class: "topic-day", text: when }),
       l && day !== dayText() ? button("link-btn", "I studied it today", () => studied(topic.id)) : null),
-    topic.own ? button("app-more", "\u22ee", () => itemMenu(subject, topic), { "aria-label": "Options for " + topic.name }) : null);
+    button("app-more", "\u22ee", () => itemMenu(subject, topic), { "aria-label": "Options for " + topic.name }));
   if (info.hl) card.style.borderLeft = "5px solid " + info.hl;
   return card;
 }
@@ -396,7 +405,7 @@ function render() {
   if (path.length && (!subject || (path.length > 1 && !folder))) goUpTo(subject ? 1 : 0);
 
   const exam = examNow();
-  const examName = (e) => (e.id === "bcs" ? "BCS syllabus" : e.name);
+  const examName = (e) => (e.id === "bcs" && e.name === "BCS" ? "BCS syllabus" : e.name);
   $("segRow").replaceChildren(...getExams().map((e) => button(e.id === exam ? "on" : "", examName(e),
     () => { setView(e.id); render(); }, { "aria-pressed": String(e.id === exam) })));
   $("segRow").classList.toggle("hidden", Boolean(subject));
@@ -413,8 +422,7 @@ function render() {
     : subject && (subject.items.find((t) => t.id === id) || {}).name) || "");
   crumbs($("trackCrumbs"), examName(getExams().find((e) => e.id === exam)), names, goUpTo);
 
-  const subjects = exam === "bcs" ? bcsSubjects() : mySubjects().filter((s) => examOf(s.id) === exam);
-  $("trackFolderBtn").classList.toggle("hidden", !subject && exam === "bcs");
+  const subjects = subjectList().filter((s) => s.exam === exam);
   $("trackFolderBtn").textContent = subject ? "New folder" : "New subject";
 
   // The summary at the top counts whatever is on screen.
@@ -422,16 +430,18 @@ function render() {
   const n = count(topics);
   $("sylTop").classList.toggle("hidden", topics.length === 0);
   if (topics.length) {
-    const percent = !subject && exam === "bcs"
-      ? subjects.reduce((sum, s) => sum + score(s.topics) * s.marks, 0) /
-        subjects.reduce((sum, s) => sum + s.marks, 0)
+    const filled = subjects.filter((s) => s.topics.length);
+    const byMarks = !subject && filled.some((s) => s.marks);
+    const percent = byMarks
+      ? filled.reduce((sum, s) => sum + score(s.topics) * (s.marks || 1), 0) /
+        filled.reduce((sum, s) => sum + (s.marks || 1), 0)
       : score(topics);
     const today = topics.filter((t) => data.last[t.id] === dayText()).length;
     $("sylSummary").replaceChildren(
       el("span", { class: "mark", text: (topics.length - n[0]) + " of " + topics.length }),
       " topics started");
     $("sylDetail").textContent = Math.round(percent * 100) + "% ready" +
-      (!subject && exam === "bcs" ? " by marks" : "") + (today ? ", " + today + " studied today" : "");
+      (byMarks ? " by marks" : "") + (today ? ", " + today + " studied today" : "");
     $("sylBar").replaceChildren(meter(n));
   }
   if (subject) $("dueBox").classList.add("hidden");
@@ -462,7 +472,7 @@ function render() {
       color: colorOf(s.id),
       look: s.id,
       onOpen: () => openPath([s.id]),
-      onMenu: s.own ? () => subjectMenu(s) : null
+      onMenu: () => subjectMenu(s)
     }));
   }
   if (nodes.length) {
@@ -473,12 +483,12 @@ function render() {
         : "Add your own subjects, like Mechanical or Arabic, and list their topics." }),
       button("btn btn-primary", subject ? "Add topics" : "Add subject", subject ? addTopicsSheet : openAddSubject)));
   }
-  paintFab(Boolean(subject), nodes.length > 0, exam);
+  paintFab(Boolean(subject), nodes.length > 0);
 }
 
 // The floating button: "+ Add topics" inside a folder, "+ New subject" on your own list.
-function paintFab(inside, hasItems, exam) {
-  document.body.classList.toggle("no-add-subject", !hasItems || (!inside && exam === "bcs"));
+function paintFab(inside, hasItems) {
+  document.body.classList.toggle("no-add-subject", !hasItems);
   if (document.body.dataset.tab === "tracker") $("fab").textContent = inside ? "+ Add topics" : "+ New subject";
 }
 
