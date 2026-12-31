@@ -14,7 +14,6 @@ export async function buildExport(uid) {
   const progress = await readProgress(uid, list);
   const meta = await readServer(userCollection(uid, "meta"));
   const saved = meta.docs.find((item) => item.id === "settings");
-  const syllabus = meta.docs.find((item) => item.id === "syllabus");
 
   const apps = [];
   for (const item of list) {
@@ -28,14 +27,13 @@ export async function buildExport(uid) {
       html: await loadHtml(uid, item.id)
     });
   }
-  // Marks, exams, plan and study diary.
-  const study = Object.fromEntries(meta.docs.filter((item) => isStudyDoc(item.id)).map((item) => [item.id, item.data()]));
+  // App usage history.
+  const study = Object.fromEntries(meta.docs.filter((item) => isUsageDoc(item.id)).map((item) => [item.id, item.data()]));
   const text = JSON.stringify({
     studyhubExport: 1,
     apps,
     progress,
     settings: saved ? saved.data() : {},
-    syllabus: syllabus ? syllabus.data() : {},
     study
   });
   return { text, count: apps.length };
@@ -124,22 +122,25 @@ export async function importBackup(uid, data) {
     const ref = doc(db, "users", uid, "meta", "settings");
     send(setDoc(ref, data.settings, { merge: true }), "Could not import settings");
   }
-  // Only the study tracker entries in the file are changed; the others stay.
-  const tracker = trackerFrom(data.syllabus);
-  if (tracker) {
-    const ref = doc(db, "users", uid, "meta", "syllabus");
-    send(setDoc(ref, tracker, { merge: true }), "Could not import the study tracker");
-  }
+  // An older file must not lower the usage counted since it was made.
+  const saved = await readServer(userCollection(uid, "meta"));
+  const now = new Map(saved.docs.map((item) => [item.id, item.data()]));
   for (const [name, value] of Object.entries(isPlainObject(data.study) ? data.study : {})) {
     const part = withoutEmpty(value);
-    if (isStudyDoc(name) && isPlainObject(part) && Object.keys(part).length) {
-      send(setDoc(doc(db, "users", uid, "meta", name), part, { merge: true }), "Could not import your study data");
+    for (const [day, list] of Object.entries(part?.days || {})) {
+      for (const [appId, x] of Object.entries(list)) {
+        const old = now.get(name)?.days?.[day]?.[appId];
+        if (old) for (const field of ["s", "n", "last"]) x[field] = Math.max(x[field] || 0, old[field] || 0);
+      }
+    }
+    if (isUsageDoc(name) && isPlainObject(part) && Object.keys(part).length) {
+      send(setDoc(doc(db, "users", uid, "meta", name), part, { merge: true }), "Could not import app usage");
     }
   }
   return waitSaved(30000);
 }
 
-const isStudyDoc = (id) => /^(topicinfo|exams|plan|log-\d{4}-\d{2})$/.test(id);
+const isUsageDoc = (id) => /^usage-\d{4}-\d{2}$/.test(id);
 
 // An empty map in a merge write would wipe the saved one, so it is left out.
 function withoutEmpty(value) {
@@ -152,25 +153,4 @@ function withoutEmpty(value) {
   return out;
 }
 
-const goodKey = (id) => typeof id === "string" && /^[a-z0-9_]{1,40}$/.test(id) && !/^__.*__$/.test(id);
-const goodName = (v) => typeof v === "string" && v !== "" && v.length <= 200;
-
-// The parts of the file's study tracker that look right, or null.
-function trackerFrom(saved) {
-  if (!isPlainObject(saved)) return null;
-  const rules = {
-    ticks: (v) => [1, 2, 3].includes(v),
-    last: (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v),
-    subjects: (v) => isPlainObject(v) && (goodName(v.n) ? typeof v.o === "number"
-      : typeof v.color === "string" || typeof v.icon === "string"), // your colour for a BCS subject
-    topics: (v) => isPlainObject(v) && goodName(v.n) && typeof v.o === "number" && goodKey(v.s)
-  };
-  const out = {};
-  for (const [field, ok] of Object.entries(rules)) {
-    const entries = Object.entries(isPlainObject(saved[field]) ? saved[field] : {})
-      .filter(([id, value]) => goodKey(id) && ok(value));
-    if (entries.length) out[field] = Object.fromEntries(entries);
-  }
-  return Object.keys(out).length ? out : null;
-}
 // END OF FILE: transfer.js

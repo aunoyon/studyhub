@@ -248,3 +248,14 @@ body[data-tab="tracker"].no-add-subject .fab { display: none; }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 /* END OF FILE: style.css */
+
+/* app usage */
+.use-week { display: flex; gap: .5rem; margin: 1rem 0; }
+.use-week > div { flex: 1; text-align: center; }
+.use-week span { display: flex; align-items: flex-end; height: 6rem; border-bottom: 1px solid #8886; }
+.use-week i { display: block; width: 100%; background: var(--accent, #2f46b0); border-radius: 3px 3px 0 0; }
+.use-row { display: grid; grid-template-columns: 1fr auto; gap: .2rem 1rem; width: 100%; padding: .8rem 0;
+  background: none; border: 0; border-bottom: 1px solid #8884; color: inherit; font: inherit; text-align: left; }
+.use-row b { overflow-wrap: anywhere; }
+.use-row small, .use-meter { grid-column: 1 / -1; }
+.use-meter i { display: block; height: 4px; background: var(--accent, #2f46b0); }

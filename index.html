@@ -57,17 +57,13 @@
 
     <section id="loginView" class="card center-card hidden">
       <h2>Welcome to Study Hub</h2>
-      <p class="muted">Sign in with your Google account to save and sync your study apps and tracker.</p>
+      <p class="muted">Sign in with your Google account to save and sync your HTML apps.</p>
       <button id="signInBtn" class="btn btn-primary" type="button">Sign in with Google</button>
       <p id="authStatus" class="status-msg"></p>
     </section>
 
     <section id="homeView" class="hidden">
-      <div id="tab-today"></div>
-      <div id="tab-plan" class="hidden"></div>
-      <div id="tab-progress" class="hidden"></div>
-
-      <div id="tab-apps" class="hidden">
+      <div id="tab-apps">
         <input id="hubSearch" class="input search" type="search" placeholder="Search your apps" aria-label="Search your apps">
         <nav id="appCrumbs" class="crumbs hidden" aria-label="Folder path"></nav>
         <div id="viewRow" class="view-row hidden">
@@ -83,38 +79,7 @@
         <div id="hubList"></div>
       </div>
 
-      <div id="tab-tracker" class="hidden">
-        <div id="segRow" class="segmented" role="group" aria-label="Which exam"></div>
-        <nav id="trackCrumbs" class="crumbs hidden" aria-label="Folder path"></nav>
-        <div class="view-row">
-          <select id="trackSort" aria-label="Sort subjects and topics">
-            <option value="mine">My order</option>
-            <option value="az">Name</option>
-            <option value="date">Date added</option>
-            <option value="recent">Last studied</option>
-          </select>
-          <button id="trackFolderBtn" class="link-btn" type="button">New subject</button>
-          <div id="trackView" class="switch" role="group" aria-label="View"></div>
-        </div>
-        <div class="tool-row">
-          <button id="findBtn" class="link-btn" type="button">Find topics</button>
-          <button id="doubtBtn" class="link-btn" type="button">Doubt list</button>
-          <button id="reviseBtn" class="link-btn" type="button">Revision</button>
-          <button id="examListBtn" class="link-btn" type="button">Edit exams</button>
-        </div>
-        <div id="sylTop" class="summary">
-          <p id="sylSummary" class="big"></p>
-          <div class="summary-row">
-            <span id="sylDetail"></span>
-            <span id="sylSync" class="sync-pill hidden"></span>
-          </div>
-          <div id="sylBar"></div>
-          <p id="sylLegend" class="legend"></p>
-        </div>
-        <p id="sylStatus" class="status-msg" aria-live="polite"></p>
-        <div id="dueBox" class="due hidden"></div>
-        <div id="sylList"></div>
-      </div>
+      <div id="tab-progress" class="hidden"></div>
 
       <div id="tab-settings" class="hidden">
         <section class="group">
@@ -145,14 +110,6 @@
             <input id="accentInput" class="input" type="color" value="#2f46b0">
           </label>
           <div class="btn-row"><button id="accentReset" class="btn" type="button">Back to notebook blue</button></div>
-        </section>
-
-        <section class="group">
-          <h3>Study</h3>
-          <div class="btn-row">
-            <button id="examsBtn" class="btn" type="button">Exams and subjects</button>
-            <button id="stagesBtn" class="btn" type="button">Stage names and colours</button>
-          </div>
         </section>
 
         <section class="group">
@@ -208,21 +165,9 @@
   <button id="fab" class="fab" type="button">+ Add apps</button>
 
   <nav class="tabbar" aria-label="Screens">
-    <button id="nav-today" type="button">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3.5 2"/></svg>
-      <span>Today</span>
-    </button>
     <button id="nav-apps" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h4v16H4zM8 4h4v16H8zM13.5 5.2l3.8-1 3.9 14.6-3.8 1z"/></svg>
       <span>Apps</span>
-    </button>
-    <button id="nav-tracker" type="button">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 6h9M11 12h9M11 18h9M3.5 6l1.5 1.5L8 4.5M3.5 12l1.5 1.5 3-3M3.5 18l1.5 1.5 3-3"/></svg>
-      <span>Syllabus</span>
-    </button>
-    <button id="nav-plan" type="button">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v14H4zM4 10.5h16M8 3v5M16 3v5"/></svg>
-      <span>Plan</span>
     </button>
     <button id="nav-progress" type="button">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20v-8M12 20V5M19 20v-5"/></svg>

@@ -44,11 +44,10 @@ export async function makeDailySnapshot(uid) {
   // If any read fails this throws, and nothing is saved.
   const apps = await readApps(uid);
   const study = await readStudy(uid);
-  const syllabus = study.syllabus;
   if (apps.length === 0 && Object.keys(study).length === 0) return "none";
   const progress = await readProgress(uid, apps);
   const { pieces } = await gzipPieces(JSON.stringify({
-    snapshotVersion: 4, progress, syllabus: syllabus || {}, study
+    snapshotVersion: 4, progress, study
   }));
 
   // Pieces first, snapshot document last.
@@ -93,7 +92,6 @@ export async function restoreSnapshot(uid, date) {
 
   // Read everything first. If a read fails, nothing has been changed.
   const study = backup.snapshotVersion === 4 ? backup.study || {} : null;
-  const current = study ? await readStudy(uid) : {};
   const jobs = [];
   for (const appId of Object.keys(progress)) {
     if (!apps.has(appId)) continue; // deleted forever since then
@@ -113,14 +111,10 @@ export async function restoreSnapshot(uid, date) {
       send(deleteDoc(ref), "Could not restore progress");
     }
   }
-  if (backup.snapshotVersion === 3) {
-    const ref = doc(db, "users", uid, "meta", "syllabus");
-    send(setDoc(ref, backup.syllabus || {}), "Could not restore the syllabus");
-  }
   if (study) {
-    // No merge: each part goes back exactly as it was. Parts made later are emptied.
-    for (const name of new Set([...Object.keys(study), ...Object.keys(current)])) {
-      send(setDoc(doc(db, "users", uid, "meta", name), study[name] || {}), "Could not restore your study data");
+    // Usage history is a record of real time, so a restore leaves it alone.
+    for (const [name, value] of Object.entries(study)) {
+      if (!name.startsWith("usage-")) send(setDoc(doc(db, "users", uid, "meta", name), value), "Could not restore your data");
     }
   }
   return waitSaved(15000);

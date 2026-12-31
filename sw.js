@@ -1,4 +1,4 @@
-const CACHE_NAME = "studyhub-v13";
+const CACHE_NAME = "studyhub-v15";
 const SHARE_CACHE = "studyhub-shared"; // files shared into the app wait here
 
 const APP_FILES = [
@@ -25,16 +25,7 @@ const APP_FILES = [
   "./backup-ui.js",
   "./settings.js",
   "./organize.js",
-  "./syllabus.js",
-  "./syllabus-data.js",
-  "./study-data.js",
-  "./study.js",
-  "./topic.js",
-  "./session.js",
-  "./revise.js",
-  "./planner.js",
-  "./today.js",
-  "./insights.js",
+  "./usage.js",
   "./extras.js",
   "./fonts/hind-siliguri-latin-400-normal.woff2",
   "./fonts/hind-siliguri-latin-600-normal.woff2",

@@ -8,27 +8,20 @@ import { keepOffline, stopOffline } from "./offline.js";
 import { startBackup, dailyBackup } from "./backup-ui.js";
 import { startLibrary, showApps, setLibrarySettings, openAddSheet } from "./organize.js";
 import { startSettings, saveSettings } from "./settings.js";
-import { startSyllabus, showTracker, addHere, setTrackerSettings } from "./syllabus.js";
 import { $, openLayer, closeLayer, closeAllLayers, closeTo } from "./ui.js";
-import { startStudyData, setApps, onStudyChange } from "./study-data.js";
-import { renderToday } from "./today.js";
-import { renderPlan } from "./planner.js";
-import { renderProgress } from "./insights.js";
-import { takeShared } from "./extras.js";
+import { takeShared, applyLooks } from "./extras.js";
+import { startUsage, stopUsage, dropUsage, watchUsage, setUsageApps, renderUsage } from "./usage.js";
+import { percentOf } from "./organize.js";
 
-const TITLES = {
-  today: "Today", apps: "Apps", tracker: "Syllabus", plan: "Plan", progress: "Progress", settings: "Settings"
-};
-const DRAW = { today: renderToday, tracker: showTracker, plan: renderPlan, progress: renderProgress };
+const TITLES = { apps: "Apps", progress: "Progress", settings: "Settings" };
 
 let uid = null;
 let stopWatching = null;
 let viewCount = 0; // goes up each time the viewer opens or closes
-let tab = "today";
-let appList = [];
+let tab = "apps";
 
 function setTab(name) {
-  tab = TITLES[name] ? name : "today";
+  tab = TITLES[name] ? name : "apps";
   for (const key of Object.keys(TITLES)) {
     $("tab-" + key).classList.toggle("hidden", key !== tab);
     $("nav-" + key).classList.toggle("on", key === tab);
@@ -37,27 +30,26 @@ function setTab(name) {
   }
   $("pageTitle").textContent = uid ? TITLES[tab] : "Study Hub";
   document.body.dataset.tab = tab;
-  $("fab").classList.toggle("hidden", tab !== "apps" && tab !== "tracker");
-  $("fab").textContent = tab === "tracker" ? "+ New subject" : "+ Add apps";
+  $("fab").classList.toggle("hidden", tab !== "apps");
   try {
     sessionStorage.setItem("hub_tab", tab);
   } catch {
-    // A reload opens on Today.
+    // A reload opens on Apps.
   }
   drawTab();
   window.scrollTo(0, 0);
 }
 
 function drawTab() {
-  if (uid && DRAW[tab]) DRAW[tab]();
+  if (uid && tab === "progress") renderUsage();
 }
 
-// A fresh start opens on Today; a reload stays where you were.
+// A fresh start opens on Apps; a reload stays where you were.
 function savedTab() {
   try {
-    return sessionStorage.getItem("hub_tab") || "today";
+    return sessionStorage.getItem("hub_tab") || "apps";
   } catch {
-    return "today";
+    return "apps";
   }
 }
 
@@ -71,6 +63,7 @@ function viewerMessage(text, type) {
 
 function hideViewer() {
   viewCount += 1;
+  stopUsage();
   closeApp();
   $("viewer").classList.add("hidden");
 }
@@ -83,10 +76,13 @@ async function openViewer(item) {
   $("viewer").classList.remove("hidden");
   openLayer(hideViewer); // the phone's Back button closes the app
   viewerMessage("Opening...");
-  saveSettings({ recent: { [item.id]: Date.now() } }); // for "Continue"
+  saveSettings({ recent: { [item.id]: Date.now() } }); // for "Recently opened"
   try {
     const shown = await openApp(uid, item.id, $("viewerFrame"));
-    if (shown && mine === viewCount) viewerMessage("");
+    if (shown && mine === viewCount) {
+      viewerMessage("");
+      startUsage(uid, item.id);
+    }
   } catch (err) {
     if (mine !== viewCount) return;
     viewerMessage(err && err.message ? err.message : "Could not open this app.", "error");
@@ -101,7 +97,7 @@ function showSync(status) {
 }
 
 $("viewerBack").addEventListener("click", () => closeLayer());
-$("fab").addEventListener("click", () => (tab === "tracker" ? addHere() : openAddSheet()));
+$("fab").addEventListener("click", () => openAddSheet());
 for (const key of Object.keys(TITLES)) $("nav-" + key).addEventListener("click", () => {
   closeTo(0); // folders start at the top again
   setTab(key);
@@ -110,11 +106,6 @@ $("showLogBtn").addEventListener("click", () => $("logBtn").click());
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") drawTab(); // it may be a new day
 });
-onStudyChange(drawTab);
-window.addEventListener("hub:open-app", (event) => {
-  const item = appList.find((a) => a.id === event.detail);
-  if (item) openViewer(item);
-});
 watchSync(showSync);
 
 watchAuth((user) => {
@@ -122,25 +113,23 @@ watchAuth((user) => {
   stopWatching = null;
   uid = user ? user.uid : null;
   document.body.classList.toggle("signed-in", Boolean(uid));
+  if (!user) dropUsage();
   closeAllLayers();
   stopOffline();
   hideViewer();
   startLibrary(uid, { open: openViewer });
-  appList = [];
-  startStudyData(uid);
+  watchUsage(uid);
   startSettings(uid, (value) => {
     setLibrarySettings(value);
-    setTrackerSettings(value);
+    applyLooks(value);
   });
-  startSyllabus(uid);
   startBackup(uid);
   setTab(savedTab());
   if (!uid) return;
   let shared = false;
   stopWatching = watchApps(uid, (list) => {
-    appList = list;
-    setApps(list);
     showApps(list);
+    setUsageApps(list, percentOf);
     if (!shared) {
       shared = true;
       takeShared().catch((err) => addLog("Could not read the shared file", err, true));

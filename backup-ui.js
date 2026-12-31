@@ -92,7 +92,7 @@ export function startBackup(userId) {
 $("restoreBtn").addEventListener("click", () => {
   const date = $("snapDate").value;
   if (!date) return showStatus("There is no backup to restore yet.", "error");
-  const question = "Put app progress, study marks, plan and diary back to the backup of " + date + "? " +
+  const question = "Put app progress back to the backup of " + date + "? " +
     "Newer changes will be lost. Close your study apps on other devices first.";
   if (!window.confirm(question)) return;
   run("Restoring...", async (user) => {
@@ -151,7 +151,7 @@ $("eraseBtn").addEventListener("click", () => {
 
 $("freshBtn").addEventListener("click", () => {
   const typed = window.prompt(
-    "This permanently deletes ALL your apps, progress, marks, plan, diary, settings and backups, " +
+    "This permanently deletes ALL your apps, progress, usage history, settings and backups, " +
     "on every device. Export everything first. Close Study Hub on your other devices.\n\n" +
     "Type DELETE to continue."
   );

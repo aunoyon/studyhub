@@ -1,7 +1,7 @@
 {
   "name": "Study Hub",
   "short_name": "Study Hub",
-  "description": "My study apps and study tracker.",
+  "description": "My HTML apps.",
   "id": "./",
   "start_url": "./",
   "scope": "./",

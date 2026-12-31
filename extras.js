@@ -1,10 +1,9 @@
-// extras.js - colour themes, your own main colour and stage colours,
+// extras.js - colour themes, your own main colour,
 // and adding .html files by drop, paste or the phone's Share button
 import { $, toast } from "./ui.js";
-import { getSettings, onStudyChange, deleteField } from "./study-data.js";
+import { deleteField } from "./firebase.js";
 import { saveSettings } from "./settings.js";
 import { openAddSheet } from "./organize.js";
-import { openExams, openStages } from "./topic.js";
 
 const THEMES = [
   ["", "Notebook blue", ""], ["forest", "Forest green", "#1f7a4d"], ["sunset", "Sunset orange", "#b4501b"],
@@ -36,9 +35,8 @@ function paint(accent) {
   }
 }
 
-function applyLooks() {
-  const settings = getSettings();
-  if (!settings.gaps) return;
+export function applyLooks(settings) {
+  if (!Object.keys(settings).length) return;
   const theme = THEMES.find(([id]) => id === (settings.palette || "")) || THEMES[0];
   const accent = settings.accent || theme[2];
   paint(accent);
@@ -46,16 +44,6 @@ function applyLooks() {
     localStorage.setItem("hub_accent", accent);
   } catch {
     // Only means a short flash of blue next time.
-  }
-  for (let n = 1; n <= 4; n += 1) {
-    const color = settings.stages?.[n]?.c;
-    if (HEX.test(color || "")) {
-      root.style.setProperty("--s" + n, "color-mix(in srgb, " + color + " 38%, var(--card))");
-      root.style.setProperty("--s" + n + "-solid", color);
-    } else {
-      root.style.removeProperty("--s" + n);
-      root.style.removeProperty("--s" + n + "-solid");
-    }
   }
   $("paletteSelect").value = settings.palette || "";
   $("accentInput").value = HEX.test(accent) ? accent : "#2f46b0";
@@ -126,7 +114,4 @@ $("paletteSelect").addEventListener("change", () =>
   saveSettings({ palette: $("paletteSelect").value, accent: deleteField() }));
 $("accentInput").addEventListener("change", () => saveSettings({ accent: $("accentInput").value }));
 $("accentReset").addEventListener("click", () => saveSettings({ palette: "", accent: deleteField() }));
-$("examsBtn").addEventListener("click", openExams);
-$("stagesBtn").addEventListener("click", openStages);
-onStudyChange(applyLooks);
 // END OF FILE: extras.js
