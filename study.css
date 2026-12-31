@@ -138,6 +138,10 @@ th { font-weight: 600; }
 .tool-row { display: flex; flex-wrap: wrap; gap: 0 1rem; }
 .topic-open { padding: 0; border: 0; background: none; text-align: left; overflow-wrap: anywhere; }
 .flags { margin-left: .35rem; color: var(--margin); font-size: .85rem; }
+.stars { display: inline-block; margin-left: .4rem; padding: 0 .35rem; border: 1px solid var(--line); border-radius: .4rem; color: var(--muted); font-size: .8rem; font-weight: 600; white-space: nowrap; }
+.stars.s9 { background: var(--margin); border-color: var(--margin); color: var(--card); }
+.stars.s7 { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
+.stars.s5 { border-color: var(--brand); color: var(--brand); }
 .gear.on { background: var(--ink); color: var(--paper); }
 .gear svg { width: 1.35rem; height: 1.35rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; vertical-align: middle; }
 body.dropping::after { content: "Drop .html files to add them"; position: fixed; inset: .6rem; z-index: 45; display: grid; place-items: center; border: 3px dashed var(--brand); border-radius: 1rem; background: color-mix(in srgb, var(--paper) 90%, transparent); font-size: 1.3rem; font-weight: 600; pointer-events: none; }

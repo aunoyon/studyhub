@@ -14,7 +14,7 @@ import {
   getInfo, stageNum, setStage, markStudied, getExams, saveSubject,
   allSubjects, builtinTopics, isBuiltinTopic, removeSubject
 } from "./study-data.js";
-import { stageName, stageNames, dueTopics } from "./study.js";
+import { stageName, stageNames, dueTopics, starBadge } from "./study.js";
 import { openTopic, openFinder, openExams } from "./topic.js";
 import { openRevise } from "./revise.js";
 import { byName, crumbs, goDown, goUpTo, viewSwitch, folderCard } from "./explorer.js";
@@ -53,7 +53,7 @@ function ownItems(subjectId) {
 }
 
 function subjectFrom(subject) {
-  const fixed = builtinTopics(subject.id, data).map((t) => ({ ...t, folder: false }));
+  const fixed = builtinTopics(subject.id, data);
   const items = [...fixed, ...ownItems(subject.id)];
   const folderIds = new Set(items.filter((t) => t.folder).map((t) => t.id));
   // Anything whose folder is gone shows at the top of the subject.
@@ -80,10 +80,16 @@ function count(topics) {
   return n;
 }
 
-// Each stage counts one quarter more; Mastered in full.
+// Each stage counts one quarter more; Mastered in full. Topics count by their marks.
 function score(topics) {
-  if (!topics.length) return 0;
-  return topics.reduce((sum, t) => sum + level(t.id) / 4, 0) / topics.length;
+  let sum = 0;
+  let all = 0;
+  for (const t of topics) {
+    const w = Number(getInfo(t.id).marks) || (t.share ?? 1);
+    sum += (w * level(t.id)) / 4;
+    all += w;
+  }
+  return all ? sum / all : 0;
 }
 
 function meter(n) {
@@ -336,13 +342,14 @@ function sortItems(list, lastDay) {
   return copy;
 }
 
-function folderNode({ name, topics, marks, color, onOpen, onMenu, look }) {
+function folderNode({ name, topics, marks, color, onOpen, onMenu, look, showStars }) {
+  const best = Math.max(-1, ...topics.map((t) => t.stars ?? -1));
   const n = count(topics);
   const last = lastOf(topics);
   const card = folderCard({
     name,
     meta: n[4] + " of " + topics.length + " mastered",
-    detail: [marks ? marks + " marks" : "", last ? "studied " + ago(last) : ""].filter(Boolean).join(", "),
+    detail: [marks ? marks + " marks" : "", showStars && best >= 0 ? "up to " + best + "\u2605" : "", last ? "studied " + ago(last) : ""].filter(Boolean).join(", "),
     color, onOpen, onMenu,
     extra: meter(n)
   });
@@ -377,7 +384,7 @@ function topicNode(subject, topic, asList) {
   let when = "Not started";
   if (l) when = day ? "Studied " + ago(day) : "No study date yet";
   const card = el("div", { class: "topic" },
-    el("p", { class: "topic-head" }, name,
+    el("p", { class: "topic-head" }, name, starBadge(topic),
       marks.length ? el("span", { class: "flags", text: marks.join(", ") }) : null), levels,
     el("div", { class: "topic-info" },
       el("span", { class: "topic-day", text: when }),
@@ -459,6 +466,7 @@ function render() {
         name: t.name,
         topics: leaves(subject, t.id),
         color: colorOf(t.id),
+        showStars: true,
         onOpen: () => openPath([...path, t.id]),
         onMenu: () => itemMenu(subject, t)
       })),

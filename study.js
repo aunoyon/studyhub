@@ -119,6 +119,10 @@ onStudyChange(() => pages.forEach((page) => {
   if (page.live && !typing(page.node)) page.draw();
 }));
 
+// The priority badge of a starred topic.
+export const starBadge = (t) => (t.stars === undefined ? null
+  : el("span", { class: "stars s" + t.stars, text: t.stars + "\u2605" }));
+
 // ---------- sums ----------
 
 export function dueDay(topic) {
@@ -128,9 +132,11 @@ export function dueDay(topic) {
     || (topic.last ? addDays(topic.last, gaps[Math.min(topic.stage, gaps.length) - 1]) : dayText());
 }
 
-// How much a topic matters: its marks, and whether it is weak or a must.
-export const weight = ({ info, subject }) =>
-  (Number(info.marks) || (subject.marks ? subject.marks / 6 : 1))
+// How much a topic matters: its marks, and whether it is weak or a must. A starred
+// topic counts double its expected marks, so 9★ and 7★ come before other subjects'
+// broad headings.
+export const weight = ({ info, subject, share, mixed }) =>
+  (Number(info.marks) || (mixed ? 1 : share !== undefined ? share * 2 : subject.marks ? subject.marks / 6 : 1))
   + (info.weak ? 5 : 0) + (info.pri === 1 ? 3 : 0) + (info.diff === 3 ? 1 : 0);
 
 export function dueTopics({ exam = "", weakOnly = false, lastMonth = false } = {}) {
@@ -146,7 +152,7 @@ export function progressOf(topics) {
   let all = 0;
   for (const t of topics) {
     if (t.info.skip) continue;
-    const w = Number(t.info.marks) || 1;
+    const w = Number(t.info.marks) || (t.share ?? 1);
     sum += (w * t.stage) / 4;
     all += w;
   }

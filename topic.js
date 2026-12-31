@@ -27,11 +27,16 @@ export function topicRow(topic, ...extra) {
   if (topic.info.hl) title.style.boxShadow = "inset 0 -0.55em " + topic.info.hl + "66";
   const open = button("row-name", undefined, () => openTopic(topic.id));
   open.append(title, el("small", {
-    text: [topic.subjectName, stageName(topic.stage), topic.info.weak ? "weak" : "", topic.info.doubt ? "doubt" : ""]
+    text: [topic.stars === undefined ? "" : topic.stars + "\u2605", topic.subjectName, stageName(topic.stage), topic.info.weak ? "weak" : "", topic.info.doubt ? "doubt" : ""]
       .filter(Boolean).join(", ")
   }));
   return el("div", { class: "item" }, subjectDot(topic.subject), open, ...extra);
 }
+
+const priorityText = (t) => (t.mixed ? "Mixed questions" : t.stars + "\u2605 priority") + ": "
+  + (t.share ? "about " + t.share.toFixed(1) + " marks" : "almost no marks")
+  + " per BCS preliminary, counted from past papers."
+  + (t.subjectId === "eng" ? " Assumes 15 grammar and 15 literature marks (not officially confirmed)." : "");
 
 export function openTopic(id) {
   const first = findTopic(id);
@@ -80,6 +85,7 @@ export function openTopic(id) {
 
     return [
       muted(t.subjectName),
+      t.stars !== undefined || t.mixed ? muted(priorityText(t)) : null,
       chips(stageNames().map((name, v) => [v, name]), t.stage, (v) => setStage(id, v)),
       el("div", { class: "line" }, meterBar(done), el("small", { text: Math.round(done * 100) + "% done" })),
       row(button("btn btn-primary", "Start studying", () => startSession(id))),
@@ -105,7 +111,9 @@ export function openTopic(id) {
 // ---------- find topics by any mark ----------
 
 const MARKS = [
-  ["", "Any mark", () => true], ["weak", "Weak", (i) => i.weak], ["doubt", "Has a doubt", (i) => i.doubt],
+  ["", "Any mark", () => true], ["s9", "9\u2605 topics", (i, t) => t.stars === 9],
+  ["s7", "7\u2605 and above", (i, t) => t.stars >= 7], ["s5", "5\u2605 and above", (i, t) => t.stars >= 5],
+  ["weak", "Weak", (i) => i.weak], ["doubt", "Has a doubt", (i) => i.doubt],
   ["mem", "Must memorise", (i) => i.mem], ["must", "Priority: must", (i) => i.pri === 1],
   ["hard", "Hard", (i) => i.diff === 3], ["skip", "Skipped", (i) => i.skip], ["hl", "Highlighted", (i) => i.hl]
 ];
@@ -116,9 +124,10 @@ export function openFinder(mark = "") {
   const fill = () => {
     const found = getTopics(f.exam || undefined).filter((t) => {
       const has = f.mark.startsWith("label:") ? t.info.label === f.mark.slice(6)
-        : MARKS.find(([key]) => key === f.mark)[2](t.info);
+        : MARKS.find(([key]) => key === f.mark)[2](t.info, t);
       return has && (f.stage === "" || t.stage === Number(f.stage)) && t.name.toLowerCase().includes(f.words);
     });
+    if (/^s\d$/.test(f.mark)) found.sort((a, b) => b.stars - a.stars);
     list.replaceChildren(muted(found.length + " topics"), ...found.slice(0, 150).map((t) => el("div", {},
       topicRow(t),
       f.mark === "doubt" ? el("p", { class: "quote", text: t.info.doubt }) : null)));

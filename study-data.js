@@ -113,7 +113,14 @@ export function getInfo(id) {
 // move, delete) are saved under the same id, on top of the built-in one.
 
 const isBcs = (id) => SUBJECTS.some((s) => s.id === id);
-const BUILTIN_TOPICS = SUBJECTS.flatMap((s) => s.topics.map(([id]) => id));
+// Every built-in item of a subject, in screen order. A broad heading that became a
+// chapter folder keeps its id as a topic inside it ("earlier"), for what you had marked.
+const flat = (subject) => subject.topics.flatMap(([id, name, x = {}]) => (x.items ? [
+  { id, name, folder: true, from: x.old },
+  { id: x.old, name, chapter: id, earlier: true },
+  ...x.items.map(([child, childName, y]) => ({ id: child, name: childName, chapter: id, ...y }))
+] : [{ id, name, ...x }]));
+const BUILTIN_TOPICS = SUBJECTS.flatMap((s) => flat(s).map((t) => t.id));
 export const isBuiltinTopic = (id) => BUILTIN_TOPICS.includes(id);
 const BUILTIN_EXAMS = ["bcs", "mine"];
 
@@ -187,13 +194,26 @@ export function removeSubject(id) {
   write("syllabus", patch);
 }
 
-// The topics that came with a built-in subject, with your changes.
+// Have you marked, studied, renamed or moved this one?
+function hasHistory(id, syllabus) {
+  const edit = syllabus.topics?.[id];
+  return Boolean(syllabus.ticks?.[id] || syllabus.last?.[id] || edit?.n || edit?.p !== undefined
+    || read("topicinfo")[id] || getEntries().some((e) => e.topic === id));
+}
+
+// The topics and chapter folders that came with a built-in subject, with your changes.
 export function builtinTopics(subjectId, syllabus = read("syllabus")) {
   const saved = syllabus.topics || {};
   const subject = SUBJECTS.find((s) => s.id === subjectId);
-  return (subject ? subject.topics : [])
-    .map(([id, name], o) => ({ id, name: saved[id]?.n || name, parent: saved[id]?.p || "", o }))
-    .filter((t) => !saved[t.id]?.del);
+  return (subject ? flat(subject) : [])
+    .filter((t) => !saved[t.id]?.del && (!t.earlier || hasHistory(t.id, syllabus)))
+    .map((t, o) => ({
+      id: t.id,
+      name: saved[t.id]?.n || saved[t.from]?.n || (t.earlier ? t.name + " (your earlier marks)" : t.name),
+      parent: saved[t.id]?.p ?? t.chapter ?? "",
+      folder: Boolean(t.folder), o,
+      stars: t.s, share: t.earlier ? 0.1 : t.m, mixed: Boolean(t.mixed)
+    }));
 }
 
 function builtinEdits() {
@@ -227,13 +247,13 @@ export function getTopics(examId) {
   const out = [];
   for (const subject of getSubjects(examId)) {
     const list = [
-      ...builtinTopics(subject.id, syllabus).map((t) => [t.id, t.name]),
-      ...own.filter(([, t]) => t.s === subject.id).map(([id, t]) => [id, t.n])
+      ...builtinTopics(subject.id, syllabus).filter((t) => !t.folder),
+      ...own.filter(([, t]) => t.s === subject.id).map(([id, t]) => ({ id, name: t.n }))
     ];
-    for (const [id, name] of list) {
+    for (const { id, name, stars, share, mixed } of list) {
       const info = getInfo(id);
       out.push({
-        id, name, subject, subjectId: subject.id, subjectName: subject.name, exam: subject.exam,
+        id, name, stars, share, mixed, subject, subjectId: subject.id, subjectName: subject.name, exam: subject.exam,
         info, last: syllabus.last?.[id] || "", stage: stageNum(info.done)
       });
     }
