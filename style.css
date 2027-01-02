@@ -51,6 +51,21 @@
 :root[data-theme="dark"] [data-color="6"] { --spine: #71bdf2; }
 :root[data-theme="dark"] [data-color="7"] { --spine: #e0b64a; }
 
+/* Dark Neon: the default look. It has its own colours, so it comes after the colour themes. */
+:root[data-theme="dark"][data-neon] {
+  --paper: #0b0e17; --card: #141a2a; --ink: #f2f5ff; --muted: #8b96b8; --line: #26304a;
+  --brand: #5ef2c2; --brand-ink: #06150f; --chart: #5ef2c2; --learn: #1f5c4b;
+  --neon: #7c8cff; --edge: color-mix(in srgb, var(--neon) 40%, var(--line));
+}
+:root[data-neon] [data-color="0"] { --spine: #7c8cff; }
+:root[data-neon] [data-color="1"] { --spine: #3ef0c8; }
+:root[data-neon] [data-color="2"] { --spine: #ff6bd6; }
+:root[data-neon] [data-color="3"] { --spine: #b678ff; }
+:root[data-neon] [data-color="4"] { --spine: #ff5d8f; }
+:root[data-neon] [data-color="5"] { --spine: #8df25a; }
+:root[data-neon] [data-color="6"] { --spine: #35c8ff; }
+:root[data-neon] [data-color="7"] { --spine: #ffc44d; }
+
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body {
   font-family: "Hind Siliguri", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -80,7 +95,7 @@ body.signed-in .log-btn:not(:has(.badge:not(.hidden))) { display: none; }
 .btn-primary { background: var(--brand); border-color: var(--brand); color: var(--brand-ink); }
 .btn-danger { color: var(--margin); }
 .btn-small { min-height: 2.2rem; padding: .2rem .7rem; font-size: .9rem; }
-.btn:disabled { opacity: .5; cursor: default; }
+.btn:disabled, .input:disabled { opacity: .5; cursor: default; }
 .btn-row, .form-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
 .link-btn { min-height: 2.2rem; border: 0; background: none; color: var(--brand); font-weight: 600; }
 .icon-btn { flex: none; width: 2.7rem; height: 2.7rem; border: 0; border-radius: 50%; background: none; font-size: 1.35rem; }
@@ -249,6 +264,21 @@ body.dropping::after { content: "Drop .html files to add them"; position: fixed;
   #tab-settings:not(.hidden) { columns: 2; column-gap: 1rem; }
   #tab-settings > * { break-inside: avoid; }
 }
+
+/* ---------- Dark Neon: glowing edges and mint-to-blue buttons ---------- */
+:root[data-neon] .app {
+  border: 1px solid color-mix(in srgb, var(--spine) 70%, var(--brand)); border-radius: 1.1rem;
+  box-shadow: 0 0 14px color-mix(in srgb, var(--spine) 45%, transparent);
+}
+:root[data-neon] .app-mark { border-radius: .8rem; background: linear-gradient(135deg, var(--brand), var(--neon)); color: var(--brand-ink); }
+:root[data-neon] .folder-icon { filter: drop-shadow(0 0 5px color-mix(in srgb, var(--spine) 65%, transparent)); }
+:root[data-neon] :is(.btn-primary, .fab) { border-color: transparent; background: linear-gradient(90deg, var(--brand), var(--neon)); color: var(--brand-ink); }
+:root[data-neon] .fab { box-shadow: 0 0 18px color-mix(in srgb, var(--brand) 40%, transparent); }
+:root[data-neon] :is(.card, .stat, .group, .modal-card, .hub-item) { border: 1px solid var(--edge); }
+:root[data-neon] :is(.card, .stat) { box-shadow: 0 0 14px color-mix(in srgb, var(--neon) 18%, transparent); }
+:root[data-neon] .stat-value { color: var(--brand); }
+:root[data-neon] .bar { box-shadow: 0 0 8px color-mix(in srgb, var(--chart) 45%, transparent); }
+:root[data-neon] .sheet-panel { border-top: 1px solid var(--edge); }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
 /* END OF FILE: style.css */

@@ -1,4 +1,4 @@
-// settings.js - theme, text size and the Apps screen choices (users/{uid}/meta/settings)
+// settings.js - look, text size and the Apps screen choices (users/{uid}/meta/settings)
 import { db, doc, setDoc, onSnapshot } from "./firebase.js";
 import { addLog } from "./app.js";
 import { $ } from "./ui.js";
@@ -10,27 +10,37 @@ let stop = null;
 let settings = {};
 let loaded = false;
 
-function applyLook() {
-  let theme = "auto";
+// "neon" (the default), or the classic look in "light", "dark" or "auto".
+// It is kept apart from "theme", so an old theme choice does not hide the new look.
+function chosenLook() {
+  if (loaded) return settings.look === "classic" ? settings.theme || "auto" : "neon";
   try {
-    theme = localStorage.getItem("hub_theme") || "auto";
+    return localStorage.getItem("hub_look") || "neon";
   } catch {
-    // Keep "auto".
+    return "neon";
   }
-  if (loaded) theme = settings.theme || "auto";
-  if (!["auto", "light", "dark"].includes(theme)) theme = "auto";
+}
 
-  const dark = theme === "dark" || (theme === "auto" && phoneIsDark.matches);
+function applyLook() {
+  let look = chosenLook();
+  if (!["neon", "auto", "light", "dark"].includes(look)) look = "neon";
+
+  const neon = look === "neon";
+  const dark = neon || look === "dark" || (look === "auto" && phoneIsDark.matches);
   const root = document.documentElement;
   root.dataset.theme = dark ? "dark" : "light";
-  document.querySelector('meta[name="theme-color"]').content = dark ? "#121829" : "#f4f6fb";
+  if (neon) root.dataset.neon = "1";
+  else delete root.dataset.neon;
+  document.querySelector('meta[name="theme-color"]').content = neon ? "#0b0e17" : dark ? "#121829" : "#f4f6fb";
   if (loaded) {
     try {
-      localStorage.setItem("hub_theme", theme);
+      localStorage.setItem("hub_look", look);
     } catch {
-      // Only means a short flash of the other theme next time.
+      // Only means a short flash of the other look next time.
     }
   }
+  for (const id of ["paletteSelect", "accentInput", "accentReset"]) $(id).disabled = neon;
+  $("neonNote").classList.toggle("hidden", !neon);
   let wanted = settings.fontSize;
   try {
     if (!loaded) wanted = Number(localStorage.getItem("hub_font"));
@@ -40,7 +50,7 @@ function applyLook() {
   }
   const size = [14, 16, 18, 20].includes(wanted) ? wanted : 16;
   root.style.fontSize = size + "px";
-  $("themeSelect").value = theme;
+  $("themeSelect").value = look;
   $("fontSelect").value = String(size);
 }
 
@@ -73,10 +83,12 @@ export function startSettings(userId, onChange) {
 
 phoneIsDark.addEventListener("change", applyLook);
 $("themeSelect").addEventListener("change", () => {
-  settings = { ...settings, theme: $("themeSelect").value };
+  const value = $("themeSelect").value;
+  const fields = value === "neon" ? { look: "neon" } : { look: "classic", theme: value };
+  settings = { ...settings, ...fields };
   loaded = true;
   applyLook();
-  saveSettings({ theme: settings.theme });
+  saveSettings(fields);
 });
 $("fontSelect").addEventListener("change", () => {
   saveSettings({ fontSize: Number($("fontSelect").value) });

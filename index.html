@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Study Hub</title>
   <meta name="description" content="Your HTML study apps in one place, with saved progress and study time.">
-  <meta name="theme-color" content="#f4f6fb">
+  <meta name="theme-color" content="#0b0e17">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Study Hub">
@@ -19,14 +19,17 @@
   <script>
     // Use the last theme and text size at once, so nothing jumps.
     (function () {
-      var theme = "auto";
+      var look = "neon";
       var size = 16;
       try {
-        theme = localStorage.getItem("hub_theme") || "auto";
+        look = localStorage.getItem("hub_look") || "neon";
         size = Number(localStorage.getItem("hub_font")) || 16;
       } catch (e) {}
-      var dark = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
+      var neon = look === "neon";
+      var dark = neon || look === "dark" || (look === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
       document.documentElement.dataset.theme = dark ? "dark" : "light";
+      if (neon) document.documentElement.dataset.neon = "1";
+      document.querySelector('meta[name="theme-color"]').content = neon ? "#0b0e17" : dark ? "#121829" : "#f4f6fb";
       if (size === 14 || size === 18 || size === 20) document.documentElement.style.fontSize = size + "px";
     })();
     window.__hubLogs = [];
@@ -108,9 +111,10 @@
           <label class="field">
             <span class="field-label">Theme</span>
             <select id="themeSelect" class="input">
-              <option value="auto">Same as phone</option>
+              <option value="neon">Dark Neon</option>
               <option value="light">Light</option>
               <option value="dark">Dark</option>
+              <option value="auto">Same as phone</option>
             </select>
           </label>
           <label class="field">
@@ -122,6 +126,7 @@
               <option value="20">Extra large</option>
             </select>
           </label>
+          <p id="neonNote" class="status-msg hidden">Dark Neon has its own colours. Choose Light or Dark to change the colour.</p>
           <label class="field">
             <span class="field-label">Colour theme</span>
             <select id="paletteSelect" class="input"></select>

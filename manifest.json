@@ -8,8 +8,8 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#f4f6fb",
-  "theme_color": "#2f46b0",
+  "background_color": "#0b0e17",
+  "theme_color": "#0b0e17",
   "share_target": {
     "action": "./share-target",
     "method": "POST",
