@@ -2,18 +2,22 @@
 import { watchAuth } from "./firebase.js";
 import { addLog } from "./app.js";
 import { watchApps } from "./store.js";
-import { openApp, closeApp } from "./bridge.js";
+import { openApp, closeApp, watchActivity } from "./bridge.js";
 import { watchSync } from "./progress.js";
-import { keepOffline, stopOffline } from "./offline.js";
+import { keepOffline, stopOffline, watchOffline } from "./offline.js";
 import { startBackup, dailyBackup } from "./backup-ui.js";
-import { startLibrary, showApps, setLibrarySettings, openAddSheet } from "./organize.js";
+import {
+  startLibrary, showApps, showAppsError, setLibrarySettings, openAddSheet, percentOf, watchPercents
+} from "./organize.js";
 import { startSettings, saveSettings } from "./settings.js";
 import { $, openLayer, closeLayer, closeAllLayers, closeTo } from "./ui.js";
 import { takeShared, applyLooks } from "./extras.js";
-import { startUsage, stopUsage, dropUsage, watchUsage, setUsageApps, renderUsage } from "./usage.js";
-import { percentOf } from "./organize.js";
+import {
+  startUsage, stopUsage, dropUsage, noteActivity, watchUsage, setUsageApps, renderUsage
+} from "./usage.js";
 
 const TITLES = { apps: "Apps", progress: "Progress", settings: "Settings" };
+const SYNC_CLASS = { "Synced": "synced", "Not saved": "error" };
 
 let uid = null;
 let stopWatching = null;
@@ -66,6 +70,7 @@ function hideViewer() {
   stopUsage();
   closeApp();
   $("viewer").classList.add("hidden");
+  document.documentElement.classList.remove("viewing");
 }
 
 async function openViewer(item) {
@@ -74,51 +79,63 @@ async function openViewer(item) {
   const mine = viewCount;
   $("viewerTitle").textContent = item.name;
   $("viewer").classList.remove("hidden");
+  document.documentElement.classList.add("viewing");
   openLayer(hideViewer); // the phone's Back button closes the app
   viewerMessage("Opening...");
-  saveSettings({ recent: { [item.id]: Date.now() } }); // for "Recently opened"
   try {
-    const shown = await openApp(uid, item.id, $("viewerFrame"));
-    if (shown && mine === viewCount) {
-      viewerMessage("");
-      startUsage(uid, item.id);
-    }
+    const shown = await openApp(uid, item.id, item.name, $("viewerFrame"));
+    if (!shown || mine !== viewCount) return;
+    viewerMessage("");
+    startUsage(uid, item.id);
+    saveSettings({ recent: { [item.id]: Date.now() } }); // for "Recently opened"
   } catch (err) {
     if (mine !== viewCount) return;
     viewerMessage(err && err.message ? err.message : "Could not open this app.", "error");
-    addLog("Could not open the app.", err, true);
+    addLog("Could not open \"" + item.name + "\"", err, true);
   }
 }
 
 function showSync(status) {
   const badge = $("viewerBadge");
-  badge.textContent = status;
-  badge.className = "sync-pill " + (status === "Synced" ? "synced" : "pending");
+  badge.textContent = status === "Saving" ? "Saving…" : status;
+  badge.className = "sync-pill " + (SYNC_CLASS[status] || "pending");
+}
+
+function showOffline(state) {
+  const line = $("offlineStatus");
+  if (!state) line.textContent = "";
+  else if (state.total === 0) line.textContent = "Add an app and it is saved on this device too.";
+  else if (state.ready === state.total) line.textContent = "All " + state.total + " apps are saved on this device.";
+  else line.textContent = state.ready + " of " + state.total + " apps are saved on this device so far.";
 }
 
 $("viewerBack").addEventListener("click", () => closeLayer());
 $("fab").addEventListener("click", () => openAddSheet());
-for (const key of Object.keys(TITLES)) $("nav-" + key).addEventListener("click", () => {
-  closeTo(0); // folders start at the top again
-  setTab(key);
-});
-$("showLogBtn").addEventListener("click", () => $("logBtn").click());
+for (const key of Object.keys(TITLES)) {
+  $("nav-" + key).addEventListener("click", () => {
+    closeTo(0); // folders start at the top again
+    setTab(key);
+  });
+}
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") drawTab(); // it may be a new day
 });
 watchSync(showSync);
+watchActivity(noteActivity);
+watchOffline(showOffline);
+watchPercents(drawTab);
 
 watchAuth((user) => {
   if (stopWatching) stopWatching();
   stopWatching = null;
   uid = user ? user.uid : null;
   document.body.classList.toggle("signed-in", Boolean(uid));
-  if (!user) dropUsage();
+  if (!user) dropUsage(); // nothing can be saved to a signed-out account
   closeAllLayers();
   stopOffline();
   hideViewer();
   startLibrary(uid, { open: openViewer });
-  watchUsage(uid);
+  watchUsage(uid, openViewer);
   startSettings(uid, (value) => {
     setLibrarySettings(value);
     applyLooks(value);
@@ -136,6 +153,6 @@ watchAuth((user) => {
     }
     keepOffline(uid, list);
     dailyBackup();
-  });
+  }, showAppsError);
 });
 // END OF FILE: hub.js

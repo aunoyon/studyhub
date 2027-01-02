@@ -31,7 +31,14 @@ function applyLook() {
       // Only means a short flash of the other theme next time.
     }
   }
-  const size = [14, 16, 18, 20].includes(settings.fontSize) ? settings.fontSize : 16;
+  let wanted = settings.fontSize;
+  try {
+    if (!loaded) wanted = Number(localStorage.getItem("hub_font"));
+    else localStorage.setItem("hub_font", String(wanted || 16));
+  } catch {
+    // Only means a short jump in text size next time.
+  }
+  const size = [14, 16, 18, 20].includes(wanted) ? wanted : 16;
   root.style.fontSize = size + "px";
   $("themeSelect").value = theme;
   $("fontSelect").value = String(size);

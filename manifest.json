@@ -1,7 +1,9 @@
 {
   "name": "Study Hub",
   "short_name": "Study Hub",
-  "description": "My HTML apps.",
+  "description": "Your HTML study apps in one place, with saved progress and study time.",
+  "lang": "en",
+  "categories": ["education", "productivity"],
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -15,17 +17,9 @@
     "params": { "files": [{ "name": "files", "accept": ["text/html", ".html", ".htm"] }] }
   },
   "icons": [
-    {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any"
-    },
-    {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "maskable"
-    }
+    { "src": "./icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "./icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }

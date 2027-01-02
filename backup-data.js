@@ -3,25 +3,15 @@ import {
   db, collection, getDocsFromServer, waitForPendingWrites, Bytes
 } from "./firebase.js";
 import { addLog } from "./app.js";
-import { rebuildValue } from "./progress.js";
+import { withTimeout } from "./ui.js";
+import { gzip, gunzipText, decodeValue } from "./kv.js";
 
 const CHUNK_SIZE = 900000;
 const SERVER_WAIT_MS = 30000;
+const AT_ONCE = 6; // apps read at the same time
 
 export function userCollection(uid, ...path) {
   return collection(db, "users", uid, ...path);
-}
-
-export function withTimeout(promise, ms) {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("It took too long. Try again.")), ms);
-    promise.then(resolve, reject).finally(() => clearTimeout(timer));
-  });
-}
-
-// Never wait for a write on the screen: offline it does not finish.
-export function send(promise, message) {
-  promise.catch((err) => addLog(message, err, true));
 }
 
 export function needInternet() {
@@ -31,22 +21,38 @@ export function needInternet() {
 // Always asks the server, so we never work with half-loaded data.
 export function readServer(ref) {
   needInternet();
-  return withTimeout(getDocsFromServer(ref), SERVER_WAIT_MS);
+  return withTimeout(getDocsFromServer(ref), SERVER_WAIT_MS,
+    "Your account did not answer. Check your internet and try again.");
 }
 
+const inTime = (promise, ms) => withTimeout(promise, ms).then(() => true, () => false);
+
 // true = everything on this device has reached the server
-export async function waitSaved(ms) {
-  try {
-    await withTimeout(waitForPendingWrites(db), ms);
-    return true;
-  } catch {
-    return false;
-  }
+export const waitSaved = (ms) => inTime(waitForPendingWrites(db), ms);
+
+// Collects writes, so a refused one is never reported as success.
+// Offline writes do not finish, so nothing waits for them one by one.
+export function writeSet(what) {
+  const writes = [];
+  let refused = 0;
+  return {
+    add(promise) {
+      writes.push(promise.catch((err) => {
+        refused += 1;
+        addLog(what, err, true);
+      }));
+    },
+    // true = the server has it all, false = still on its way
+    async finish(ms) {
+      const saved = await inTime(Promise.all(writes), ms);
+      if (refused) throw new Error(what + ". The server refused " + refused + " of the changes. The Log has the details.");
+      return saved;
+    }
+  };
 }
 
 export async function gzipPieces(text) {
-  const stream = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
-  const packed = new Uint8Array(await new Response(stream).arrayBuffer());
+  const packed = await gzip(text);
   const pieces = [];
   for (let start = 0; start < packed.length; start += CHUNK_SIZE) {
     pieces.push(Bytes.fromUint8Array(packed.slice(start, start + CHUNK_SIZE)));
@@ -54,47 +60,7 @@ export async function gzipPieces(text) {
   return { pieces, size: new TextEncoder().encode(text).length };
 }
 
-export async function gunzipPieces(pieces) {
-  const parts = pieces.map((piece) => piece.toUint8Array());
-  const stream = new Blob(parts).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Response(stream).text();
-}
-
-// ---------- the next part must work the same way as progress.js ----------
-
-export function isPlainObject(value) {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-function flatten(value, path, out) {
-  if (isPlainObject(value) && Object.keys(value).length > 0) {
-    for (const name of Object.keys(value)) flatten(value[name], [...path, name], out);
-  } else {
-    out.push([JSON.stringify(path), JSON.stringify(value)]);
-  }
-  return out;
-}
-
-// The whole kv document for one key: {k, f} for an object, {k, s} for anything else.
-export function kvData(key, text) {
-  let value = null;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    // a plain string
-  }
-  if (!isPlainObject(value)) return { k: key, s: text };
-  return { k: key, f: Object.fromEntries(flatten(value, [], [])) };
-}
-
-export function keyId(key) {
-  if (key === "") return "%";
-  const id = encodeURIComponent(key);
-  if (id === "." || id === ".." || /^__.*__$/.test(id)) {
-    return id.replace(/\./g, "%2E").replace(/_/g, "%5F");
-  }
-  return id;
-}
+export const gunzipPieces = (pieces) => gunzipText(pieces.map((piece) => piece.toUint8Array()));
 
 // ---------- reading everything ----------
 
@@ -104,24 +70,29 @@ export async function readApps(uid) {
   return snapshot.docs.map((item) => ({ id: item.id, ...item.data() }));
 }
 
-// Everything about your studying (all of "meta" except the settings), by name.
-export async function readStudy(uid) {
-  const snapshot = await readServer(userCollection(uid, "meta"));
-  return Object.fromEntries(snapshot.docs.filter((item) => item.id !== "settings").map((item) => [item.id, item.data()]));
+// appId -> the progress documents of that app
+export async function readKvDocs(uid, appIds) {
+  const out = new Map();
+  for (let start = 0; start < appIds.length; start += AT_ONCE) {
+    await Promise.all(appIds.slice(start, start + AT_ONCE).map(async (appId) => {
+      out.set(appId, (await readServer(userCollection(uid, "apps", appId, "kv"))).docs);
+    }));
+  }
+  return out;
 }
 
-// { appId: { key: string } } for every app in the list
-export async function readProgress(uid, apps) {
+// Those documents as { appId: { key: value } }
+export async function valuesOf(kvDocs) {
   const all = Object.create(null);
-  for (const item of apps) {
-    const snapshot = await readServer(userCollection(uid, "apps", item.id, "kv"));
+  for (const [appId, docs] of kvDocs) {
     const values = Object.create(null);
-    for (const entry of snapshot.docs) {
+    for (const entry of docs) {
       const data = entry.data();
-      const value = rebuildValue(data);
+      if (typeof data.k !== "string") continue;
+      const value = await decodeValue(data);
       if (value !== undefined) values[data.k] = value;
     }
-    all[item.id] = values;
+    all[appId] = values;
   }
   return all;
 }

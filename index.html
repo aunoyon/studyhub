@@ -4,22 +4,30 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Study Hub</title>
+  <meta name="description" content="Your HTML study apps in one place, with saved progress and study time.">
   <meta name="theme-color" content="#f4f6fb">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Study Hub">
   <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/svg+xml" href="./icon.svg">
-  <link rel="apple-touch-icon" href="./icon.svg">
+  <link rel="apple-touch-icon" href="./icon-180.png">
   <link rel="stylesheet" href="./style.css">
-  <link rel="stylesheet" href="./study.css">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js">
+  <link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js">
   <script>
-    // Use the last theme at once, so a dark screen does not flash white.
+    // Use the last theme and text size at once, so nothing jumps.
     (function () {
       var theme = "auto";
-      try { theme = localStorage.getItem("hub_theme") || "auto"; } catch (e) {}
+      var size = 16;
+      try {
+        theme = localStorage.getItem("hub_theme") || "auto";
+        size = Number(localStorage.getItem("hub_font")) || 16;
+      } catch (e) {}
       var dark = theme === "dark" || (theme === "auto" && matchMedia("(prefers-color-scheme: dark)").matches);
       document.documentElement.dataset.theme = dark ? "dark" : "light";
+      if (size === 14 || size === 18 || size === 20) document.documentElement.style.fontSize = size + "px";
     })();
     window.__hubLogs = [];
     window.addEventListener("error", function (event) {
@@ -30,17 +38,24 @@
           isError: true
         });
         var errEl = document.getElementById("loadingErr");
-        if (errEl) {
-          errEl.textContent = msg;
-        }
+        if (errEl) errEl.textContent = msg;
       }
     }, true);
+    // If the screens never start, offer to try again.
+    setTimeout(function () {
+      var view = document.getElementById("loadingView");
+      if (view && !view.classList.contains("hidden")) {
+        document.getElementById("loadingSlow").classList.remove("hidden");
+      }
+    }, 12000);
   </script>
 </head>
 <body>
   <header class="topbar">
     <h1 id="pageTitle">Study Hub</h1>
     <div class="top-actions">
+      <span id="netPill" class="net-pill hidden">Offline</span>
+      <button id="updateBtn" class="btn btn-primary btn-small hidden" type="button" title="A new version is ready">Update</button>
       <button id="installBtn" class="btn btn-primary btn-small hidden" type="button">Install</button>
       <button id="logBtn" class="btn btn-small log-btn" type="button">Log <span id="logBadge" class="badge hidden">0</span></button>
       <button id="nav-settings" class="icon-btn gear" type="button" aria-label="Settings">
@@ -50,9 +65,15 @@
   </header>
 
   <main class="container">
+    <noscript><p class="card center-card">Study Hub needs JavaScript. Turn it on and reload.</p></noscript>
+
     <section id="loadingView" class="card center-card">
-      <p class="muted">Checking sign-in status...</p>
+      <p class="muted">Opening Study Hub...</p>
       <p id="loadingErr" class="status-msg error"></p>
+      <div id="loadingSlow" class="stack hidden">
+        <p class="muted">This is taking a while. Check your internet.</p>
+        <button class="btn" type="button" onclick="location.reload()">Try again</button>
+      </div>
     </section>
 
     <section id="loginView" class="card center-card hidden">
@@ -114,6 +135,7 @@
 
         <section class="group">
           <h3>Apps</h3>
+          <p id="offlineStatus" class="status-msg" aria-live="polite"></p>
           <div class="btn-row">
             <button id="trashBtn" class="btn" type="button">Open trash</button>
           </div>
@@ -123,11 +145,11 @@
           <h3>Backup</h3>
           <p id="snapStatus" class="status-msg" aria-live="polite"></p>
           <label class="field">
-            <span class="field-label">Go back to a date</span>
+            <span class="field-label">Put progress back to</span>
             <select id="snapDate" class="input"></select>
           </label>
           <div class="btn-row">
-            <button id="restoreBtn" class="btn" type="button">Restore this date</button>
+            <button id="restoreBtn" class="btn" type="button">Restore progress</button>
             <button id="exportBtn" class="btn" type="button">Export everything</button>
             <button id="importBtn" class="btn" type="button">Import a file</button>
           </div>
@@ -182,7 +204,7 @@
     <div class="viewer-bar">
       <button id="viewerBack" class="icon-btn" type="button" aria-label="Back">&#8592;</button>
       <span id="viewerTitle" class="viewer-title"></span>
-      <span id="viewerBadge" class="sync-pill"></span>
+      <span id="viewerBadge" class="sync-pill" aria-live="polite"></span>
     </div>
     <p id="viewerMessage" class="status-msg viewer-message" aria-live="polite"></p>
     <div id="viewerFrame" class="viewer-body"></div>

@@ -1,4 +1,7 @@
 // ui.js - small building blocks shared by the screens
+import { dayKey as dayText } from "./stats.js";
+
+export { dayText };
 export const $ = (id) => document.getElementById(id);
 
 export function el(tag, props = {}, ...children) {
@@ -18,72 +21,127 @@ export function button(className, text, onclick, props = {}) {
   return el("button", { type: "button", class: className, text, onclick, ...props });
 }
 
+export function withTimeout(promise, ms, message = "It took too long. Try again.") {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), ms);
+    promise.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
+export function downloadFile(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const link = el("a", { href: url, download: name });
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
+export const fileName = (text) => String(text).replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").trim() || "app";
+
 // ---------- screens on top: the phone's Back button closes the top one ----------
 
-const layers = [];
-let after = null; // set while a Back is on its way
+const layers = []; // what closes each screen on top, bottom first
+let unwinding = null; // set while the Back history catches up
+
+const depthNow = () => (history.state && history.state.hubLayer) || 0;
 
 export function openLayer(close) {
   layers.push(close);
-  history.pushState({ hubLayer: layers.length }, "");
+  if (!unwinding) history.pushState({ hubLayer: layers.length }, "");
 }
 
+// Closes the top screen at once, then steps the history back.
 export function closeLayer(then) {
   if (layers.length === 0) {
     if (then) then();
     return;
   }
-  if (after) return; // a double tap must not go back twice
-  after = then || (() => {});
-  history.back();
+  layers.pop()();
+  unwind(then);
 }
 
-// Goes back until only "depth" screens are on top (used by the folder path).
-export function closeTo(depth) {
-  if (after || layers.length <= depth) return;
-  after = () => {};
-  history.go(depth - layers.length);
+// Closes screens until only "depth" are open.
+export function closeTo(depth, then) {
+  if (layers.length <= depth) {
+    if (then) then();
+    return;
+  }
+  while (layers.length > depth) layers.pop()();
+  unwind(then);
 }
 
-export function closeAllLayers() {
-  while (layers.length) layers.pop()();
+export const closeAllLayers = () => closeTo(0);
+
+function unwind(then) {
+  if (unwinding) {
+    if (then) unwinding.then.push(then);
+    return;
+  }
+  unwinding = { then: then ? [then] : [], tries: 0, timer: 0 };
+  stepBack();
 }
 
-window.addEventListener("popstate", (event) => {
-  const depth = (event.state && event.state.hubLayer) || 0;
-  const then = after;
-  after = null;
-  do {
-    const close = layers.pop();
-    if (close) close();
-  } while (layers.length > depth);
-  if (then) then();
+// An app with "#page" steps adds its own history entries, so one step back is
+// not always enough. Keep stepping until Study Hub's history matches.
+function stepBack() {
+  const extra = depthNow() - layers.length;
+  if (extra <= 0 || unwinding.tries >= 40) {
+    const { then } = unwinding;
+    unwinding = null;
+    for (let depth = depthNow() + 1; depth <= layers.length; depth += 1) {
+      history.pushState({ hubLayer: depth }, "");
+    }
+    then.forEach((run) => run());
+    return;
+  }
+  unwinding.tries += 1;
+  if (unwinding.tries === 1) history.go(-extra);
+  else history.back();
+  unwinding.timer = setTimeout(stepBack, 500);
+}
+
+window.addEventListener("popstate", () => {
+  if (unwinding) {
+    clearTimeout(unwinding.timer);
+    stepBack();
+    return;
+  }
+  // The phone's Back button.
+  const depth = depthNow();
+  while (layers.length > depth) layers.pop()();
 });
+
+window.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || layers.length === 0) return;
+  event.preventDefault();
+  closeLayer();
+});
+
+// After a reload, skip the old steps of screens that no longer exist.
+if (depthNow() > 0) unwind();
 
 // ---------- the sheet that slides up from the bottom ----------
 
-let sheetOpen = false;
+let sheetDepth = 0; // 0 = closed
 
 export function openSheet(title, ...content) {
   $("sheetTitle").textContent = title;
   $("sheetBody").replaceChildren(...content.flat().filter(Boolean));
-  if (sheetOpen) return;
-  sheetOpen = true;
+  $("sheet").firstElementChild.scrollTop = 0;
+  if (sheetDepth) return;
   $("sheet").classList.remove("hidden");
   openLayer(() => {
-    sheetOpen = false;
+    sheetDepth = 0;
     $("sheet").classList.add("hidden");
     $("sheetBody").replaceChildren();
   });
+  sheetDepth = layers.length;
 }
 
 export function closeSheet(then) {
-  if (sheetOpen) closeLayer(then);
+  if (sheetDepth) closeTo(sheetDepth - 1, then);
   else if (then) then();
-}
-
-export function isSheetOpen() {
-  return sheetOpen;
 }
 
 $("sheetClose").addEventListener("click", () => closeSheet());
@@ -95,7 +153,7 @@ $("sheet").addEventListener("click", (event) => {
 
 let toastTimer = 0;
 
-export function toast(message, { error = false, action, onAction } = {}) {
+export function toast(message, { error = false, action, onAction, sticky = false, long = false } = {}) {
   const box = $("toast");
   box.replaceChildren(el("span", { text: message }));
   if (action) {
@@ -107,19 +165,29 @@ export function toast(message, { error = false, action, onAction } = {}) {
   box.classList.toggle("error", error);
   box.classList.remove("hidden");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => box.classList.add("hidden"), action || error ? 6000 : 2800);
+  if (!sticky) toastTimer = setTimeout(() => box.classList.add("hidden"), action || error || long ? 6000 : 2800);
 }
 
-// ---------- marks and dates ----------
+// ---------- text, marks and dates ----------
 
-// The first letter of a name (a whole Bangla letter or emoji, not half of one).
+// Whole visible letters, so a Bangla letter or an emoji is never cut in half.
+const letters = (text) => (typeof Intl.Segmenter === "function"
+  ? Array.from(new Intl.Segmenter().segment(text), (part) => part.segment)
+  : Array.from(text));
+
+export function shorten(text, max) {
+  let out = "";
+  for (const letter of letters(text)) {
+    if (out.length + letter.length > max) break;
+    out += letter;
+  }
+  return out.trim();
+}
+
+// The first letter of a name.
 export function monogram(name) {
   const text = String(name || "").trim();
-  if (!text) return "?";
-  const first = typeof Intl.Segmenter === "function"
-    ? new Intl.Segmenter().segment(text)[Symbol.iterator]().next().value.segment
-    : Array.from(text)[0];
-  return first.toUpperCase();
+  return text ? letters(text)[0].toUpperCase() : "?";
 }
 
 // Same text, same colour (8 notebook colours in style.css).
@@ -129,12 +197,7 @@ export function colorOf(text) {
   return hash % 8;
 }
 
-export function dayText(date = new Date()) {
-  const pad = (n) => String(n).padStart(2, "0");
-  return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate());
-}
-
-export function daysSince(day) {
+function daysSince(day) {
   return Math.round((new Date(dayText() + "T00:00:00") - new Date(day + "T00:00:00")) / 86400000);
 }
 

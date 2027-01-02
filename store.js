@@ -4,6 +4,7 @@ import {
   setDoc, updateDoc, deleteDoc, onSnapshot, Bytes
 } from "./firebase.js";
 import { addLog } from "./app.js";
+import { gzip, gunzipText } from "./kv.js";
 
 const CHUNK_SIZE = 900000;
 
@@ -22,16 +23,6 @@ function chunkRef(uid, appId, ver, i) {
 // Never wait for a write: offline it does not finish until internet returns.
 function send(promise, message) {
   promise.catch((err) => addLog(message, err, true));
-}
-
-async function gzip(bytes) {
-  const stream = new Blob([bytes]).stream().pipeThrough(new CompressionStream("gzip"));
-  return new Uint8Array(await new Response(stream).arrayBuffer());
-}
-
-async function gunzipText(parts) {
-  const stream = new Blob(parts).stream().pipeThrough(new DecompressionStream("gzip"));
-  return new Response(stream).text();
 }
 
 // Reads the chosen file and turns it into compressed pieces.
@@ -74,17 +65,21 @@ async function readCacheFirst(ref) {
 }
 
 // Calls callback with the visible apps every time the list changes.
-export function watchApps(uid, callback) {
+export function watchApps(uid, callback, onError) {
   return onSnapshot(
     appsCollection(uid),
     (snapshot) => {
       const apps = snapshot.docs
         .map((item) => ({ id: item.id, ...item.data() }))
-        .filter((item) => !item.deleted)
-        .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.order - b.order);
+        .filter((item) => !item.deleted && typeof item.name === "string")
+        .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) ||
+          (a.order || 0) - (b.order || 0));
       callback(apps);
     },
-    (err) => addLog("Could not load your app list", err, true)
+    (err) => {
+      addLog("Could not load your app list", err, true);
+      if (onError) onError(err);
+    }
   );
 }
 
@@ -110,7 +105,7 @@ export async function addApp(uid, file, name, category) {
     }),
     "Could not save the app"
   );
-  return ref.id;
+  return { id: ref.id, ver };
 }
 
 export async function replaceApp(uid, appId, file) {
@@ -137,37 +132,68 @@ export async function replaceApp(uid, appId, file) {
   }
 }
 
-// Used for trash, rename, pin and order.
-export function updateApp(uid, appId, fields) {
+// Used for trash, rename, pin, order and folders. "touch" marks a real change
+// of the app (it moves it up when you sort by "Last changed").
+export function updateApp(uid, appId, fields, { touch = false } = {}) {
   send(
-    updateDoc(appRef(uid, appId), { ...fields, updatedAtMs: Date.now() }),
+    updateDoc(appRef(uid, appId), touch ? { ...fields, updatedAtMs: Date.now() } : fields),
     "Could not update the app"
   );
 }
 
-async function readHtml(uid, appId, info) {
+const notSaved = () => new Error(navigator.onLine
+  ? "Part of this app is missing. Check your internet and try again."
+  : "Connect to the internet once to open this app on this device.");
+
+// The compressed pieces of one app, from this device or from the account.
+async function readPieces(uid, appId, info) {
   if (!info) {
     throw new Error("This app was not found.");
   }
   const parts = [];
   for (let i = 0; i < info.chunkCount; i++) {
-    const snap = await readCacheFirst(chunkRef(uid, appId, info.ver, i));
+    let snap;
+    try {
+      snap = await readCacheFirst(chunkRef(uid, appId, info.ver, i));
+    } catch (err) {
+      if (!navigator.onLine) throw notSaved();
+      throw err;
+    }
     if (!snap.exists()) {
-      throw new Error("Part of this app is missing. Connect to the internet and try again.");
+      const missing = notSaved();
+      missing.missingFile = true; // the account does not have it
+      throw missing;
     }
     parts.push(snap.data().data.toUint8Array());
   }
-  return gunzipText(parts);
+  if (parts.length === 0) {
+    const missing = notSaved();
+    missing.missingFile = true;
+    throw missing;
+  }
+  return parts;
 }
 
 // Uses the copy on this device first, so a weak internet does not slow it down.
-export async function loadHtml(uid, appId) {
+async function withApp(uid, appId, use) {
   const ref = appRef(uid, appId);
   try {
-    return await readHtml(uid, appId, (await readCacheFirst(ref)).data());
+    return await use((await readCacheFirst(ref)).data());
   } catch {
     // The saved details may be old. Ask the server once.
-    return readHtml(uid, appId, (await getDoc(ref)).data());
+    return use((await getDoc(ref)).data());
   }
+}
+
+export function loadHtml(uid, appId) {
+  return withApp(uid, appId, async (info) => gunzipText(await readPieces(uid, appId, info)));
+}
+
+// Makes sure the file is on this device, without unpacking it. Gives its version.
+export function cacheApp(uid, appId) {
+  return withApp(uid, appId, async (info) => {
+    await readPieces(uid, appId, info);
+    return info.ver;
+  });
 }
 // END OF FILE: store.js

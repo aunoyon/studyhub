@@ -1,16 +1,24 @@
-// organize.js - the Apps screen: search, categories, shelves, and each app's menu
+// organize.js - the Apps screen: search, folders, shelves, and each app's menu
 import { db, doc, onSnapshot, getDocsFromCache, collection } from "./firebase.js";
 import { addApp, replaceApp, updateApp, loadHtml } from "./store.js";
-import { rebuildValue } from "./progress.js";
+import { markReady } from "./offline.js";
+import { rebuildValue } from "./kv.js";
 import { saveSettings } from "./settings.js";
 import { addLog } from "./app.js";
-import { $, el, button, openSheet, closeSheet, toast, monogram, colorOf, dayText, ago } from "./ui.js";
+import {
+  $, el, button, openSheet, closeSheet, toast, monogram, colorOf, dayText, ago, downloadFile, fileName, shorten
+} from "./ui.js";
 import { byName, crumbs, goDown, goUpTo, viewSwitch, folderCard } from "./explorer.js";
-const RECENT_SHOWN = 8;
+
+const RECENT_SHOWN = 4;
+const NAME_LENGTH = 80;
 
 let uid = null;
 let openViewer = () => {};
+let onPercents = () => {};
+let percentTimer = 0;
 let apps = null; // null = not loaded yet
+let loadError = "";
 let settings = {};
 let path = []; // the open folder, e.g. ["BCS", "BCS/English"]
 let replaceId = null;
@@ -30,7 +38,7 @@ const here = () => path[path.length - 1] || "";
 const parentOf = (p) => p.split("/").slice(0, -1).join("/");
 const leafName = (p) => p.split("/").pop();
 const join = (a, b) => [a, b].filter(Boolean).join("/");
-const cleanName = (text) => text.replace(/\//g, "-").trim().slice(0, 60);
+const cleanName = (text) => shorten(text.replace(/\//g, "-").trim(), 60);
 
 function folders() {
   const all = new Set();
@@ -88,7 +96,7 @@ function folderList(current, skip, onPick) {
 }
 
 function nameSheet(title, value, label, save) {
-  const input = el("input", { class: "input", value, "aria-label": "Name", placeholder: "Name" });
+  const input = el("input", { class: "input", value, maxlength: NAME_LENGTH, "aria-label": "Name", placeholder: "Name" });
   openSheet(title, el("form", {
     class: "sheet-form",
     onsubmit: (event) => {
@@ -126,7 +134,7 @@ function folderMenu(p) {
 
 // ---------- progress bars: the app's own key hub_progress = {"done":n,"total":n} ----------
 
-function readPercent(data) {
+function percentFrom(data) {
   try {
     const { done, total } = JSON.parse(rebuildValue(data));
     if (!Number.isFinite(done) || !Number.isFinite(total) || total <= 0) return undefined;
@@ -137,6 +145,16 @@ function readPercent(data) {
 }
 
 export const percentOf = (appId) => percents.get(appId);
+
+export function watchPercents(callback) {
+  onPercents = callback;
+}
+
+// Many apps report at once after signing in, so the news is passed on once.
+function percentsChanged() {
+  clearTimeout(percentTimer);
+  percentTimer = setTimeout(() => onPercents(), 100);
+}
 
 function paintBar(appId) {
   const percent = percents.get(appId);
@@ -161,8 +179,11 @@ function watchBars() {
     watchers.set(appId, onSnapshot(
       doc(db, "users", uid, "apps", appId, "kv", "hub_progress"),
       (snapshot) => {
-        percents.set(appId, snapshot.exists() ? readPercent(snapshot.data()) : undefined);
+        const percent = snapshot.exists() ? percentFrom(snapshot.data()) : undefined;
+        if (percents.get(appId) === percent) return;
+        percents.set(appId, percent);
         paintBar(appId);
+        percentsChanged();
       },
       (err) => addLog("Could not read the progress bar", err, true)
     ));
@@ -177,7 +198,6 @@ function details(item) {
   const opened = (settings.recent || {})[item.id];
   return size + (opened ? ", opened " + ago(dayText(new Date(opened))) : ", not opened yet");
 }
-
 
 function tile(item) {
   const open = button("app-open", undefined, () => openViewer(item));
@@ -204,7 +224,7 @@ function move(item, other) {
 }
 
 function appMenu(item) {
-  const group = apps.filter((a) => a.pinned === item.pinned &&
+  const group = apps.filter((a) => Boolean(a.pinned) === Boolean(item.pinned) &&
     (item.pinned || (a.category || "") === (item.category || "")));
   const at = group.findIndex((a) => a.id === item.id);
   const canMove = (settings.sort || "mine") === "mine" && !$("hubSearch").value.trim();
@@ -230,7 +250,7 @@ function appMenu(item) {
 }
 
 function renameSheet(item) {
-  nameSheet("Rename app", item.name, "Save name", (name) => updateApp(uid, item.id, { name }));
+  nameSheet("Rename app", item.name, "Save name", (name) => updateApp(uid, item.id, { name }, { touch: true }));
 }
 
 function isHtmlFile(file) {
@@ -263,14 +283,7 @@ async function onReplaceChosen() {
 
 async function download(item) {
   try {
-    const html = await loadHtml(uid, item.id);
-    const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
-    const name = item.name.replace(/[\\/:*?"<>|]+/g, " ").trim() || "app";
-    const link = el("a", { href: url, download: name + ".html" });
-    document.body.append(link);
-    link.click();
-    link.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
+    downloadFile(fileName(item.name) + ".html", await loadHtml(uid, item.id), "text/html");
   } catch (err) {
     fail("Could not download the app.", err);
   }
@@ -289,17 +302,19 @@ function trash(item) {
 async function nameFor(file) {
   try {
     const title = new DOMParser().parseFromString(await file.text(), "text/html").title.trim();
-    if (title) return title.slice(0, 80);
+    if (title) return shorten(title, NAME_LENGTH);
   } catch {
     // Fall back to the file name.
   }
-  return file.name.replace(/\.html?$/i, "").replace(/[_-]+/g, " ").trim() || "New app";
+  return shorten(file.name.replace(/\.html?$/i, "").replace(/[_-]+/g, " ").trim(), NAME_LENGTH) || "New app";
 }
 
 // "ready" holds files that were dropped, pasted or shared into the app.
 export function openAddSheet(ready) {
   if (!uid) return;
   let chosen = [];
+  let picks = 0; // only the newest choice of files counts
+  let busy = false;
   const list = el("div", { class: "picked" });
   const picker = el("select", { class: "input", "aria-label": "Folder" },
     ...["", ...folders()].map((p) => el("option", { value: p, text: p ? p.split("/").join(" / ") : "Home" })));
@@ -311,11 +326,16 @@ export function openAddSheet(ready) {
   });
 
   const choose = async (all) => {
+    picks += 1;
+    const turn = picks;
+    add.disabled = true;
     const good = all.filter(isHtmlFile);
-    chosen = await Promise.all(good.map(async (file) => ({
+    const next = await Promise.all(good.map(async (file) => ({
       file,
-      input: el("input", { class: "input", value: await nameFor(file), "aria-label": "Name for " + file.name })
+      input: el("input", { class: "input", value: await nameFor(file), maxlength: NAME_LENGTH, "aria-label": "Name for " + file.name })
     })));
+    if (turn !== picks) return;
+    chosen = next;
     list.replaceChildren(...chosen.map((item) => item.input));
     if (good.length < all.length) {
       list.append(el("p", { class: "status-msg error", text: "Files that are not .html were left out." }));
@@ -327,21 +347,20 @@ export function openAddSheet(ready) {
 
   const onSubmit = async (event) => {
     event.preventDefault();
-    if (!chosen.length || !uid) return;
+    if (busy || !chosen.length || !uid) return;
+    busy = true;
     const user = uid;
     const category = picker.value;
     add.disabled = true;
+    files.disabled = true;
     let done = 0;
     for (const [n, item] of chosen.entries()) {
+      if (user !== uid) break; // signed out meanwhile
       add.textContent = "Adding " + (n + 1) + " of " + chosen.length + "...";
       try {
-        const appId = await addApp(user, item.file, item.input.value.trim() || item.file.name, category);
+        const { id, ver } = await addApp(user, item.file, item.input.value.trim() || item.file.name, category);
         done += 1;
-        try {
-          localStorage.setItem("hub_loaded_" + user + "_" + appId, "1");
-        } catch (err) {
-          addLog("Could not remember this app on this device", err, true);
-        }
+        markReady(user, id, ver);
       } catch (err) {
         fail("Could not add " + item.file.name + ".", err);
       }
@@ -351,12 +370,13 @@ export function openAddSheet(ready) {
       addLog("Added apps: " + done, null, false);
       if (done === chosen.length) toast(done > 1 ? done + " apps added." : "App added.");
     }
-    closeSheet();
+    if (form.isConnected) closeSheet(); // not if another sheet took its place
   };
 
-  openSheet("Add apps", el("form", { class: "sheet-form", onsubmit: onSubmit },
+  const form = el("form", { class: "sheet-form", onsubmit: onSubmit },
     el("p", { class: "muted", text: "Pick one or many .html files. Each gets its page title as its name." }),
-    files, list, el("p", { class: "field-label", text: "Folder" }), picker, add));
+    files, list, el("p", { class: "field-label", text: "Folder" }), picker, add);
+  openSheet("Add apps", form);
   if (Array.isArray(ready)) choose(ready);
 }
 
@@ -371,7 +391,6 @@ function shelf(title, nodes) {
 
 const inside = (item, p) => !p || item.category === p || String(item.category || "").startsWith(p + "/");
 
-// Folders first (like Explorer), then apps, in the chosen order.
 function sorted(list) {
   const recent = settings.recent || {};
   const copy = list.slice(); // already "my order": pinned first, then your order
@@ -419,7 +438,7 @@ function render() {
   $("viewRow").classList.toggle("hidden", !apps);
   crumbs($("appCrumbs"), "Home", path.map(leafName), goUpTo);
   if (!apps) {
-    if (uid) list.append(el("p", { class: "empty-state", text: "Loading your apps..." }));
+    if (uid) list.append(el("p", { class: "empty-state", text: loadError || "Loading your apps..." }));
     return;
   }
 
@@ -435,15 +454,16 @@ function render() {
   } else {
     const subs = sortedFolders(all.filter((p) => parentOf(p) === cwd));
     let files = sorted(apps).filter((a) => (a.category || "") === cwd);
-    const home = !cwd && (settings.sort || "mine") === "mine";
-    if (home) files = files.filter((a) => !a.pinned);
-    // Folders and apps first, like Explorer; shortcuts underneath.
-    parts.push(shelf(null, [...subs.map((p) => folderNode(p)), ...files.map(tile)]));
-    if (home) {
-      parts.push(shelf("Pinned", apps.filter((a) => a.pinned).map(tile)));
+    const pinned = cwd ? [] : sorted(apps).filter((a) => a.pinned);
+    if (!cwd) files = files.filter((a) => !a.pinned);
+    // Pinned apps first, then folders and apps, then the ones you opened last.
+    parts.push(shelf("Pinned", pinned.map(tile)));
+    parts.push(shelf(pinned.length ? "Folders and apps" : null,
+      [...subs.map((p) => folderNode(p)), ...files.map(tile)]));
+    if (!cwd && apps.length >= 5) {
       const recent = settings.recent || {};
-      const last = apps.filter((a) => recent[a.id]).sort((a, b) => recent[b.id] - recent[a.id]).slice(0, 4);
-      if (apps.length >= 5) parts.push(shelf("Recently opened", last.map(tile)));
+      const last = apps.filter((a) => recent[a.id]).sort((a, b) => recent[b.id] - recent[a.id]);
+      parts.push(shelf("Recently opened", last.slice(0, RECENT_SHOWN).map(tile)));
     }
   }
 
@@ -462,7 +482,13 @@ function render() {
 
 export function showApps(list) {
   apps = list;
+  loadError = "";
   watchBars();
+  render();
+}
+
+export function showAppsError() {
+  loadError = "Could not load your apps. Check your internet and reload. The Log button has the details.";
   render();
 }
 
@@ -475,9 +501,11 @@ export function startLibrary(userId, handlers) {
   watchers.forEach((stop) => stop());
   watchers.clear();
   percents.clear();
+  clearTimeout(percentTimer);
   uid = userId;
   openViewer = handlers.open;
   apps = null;
+  loadError = "";
   path = [];
   $("hubSearch").value = "";
   render();

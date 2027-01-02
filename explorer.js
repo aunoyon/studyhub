@@ -1,4 +1,4 @@
-// explorer.js - the File Explorer parts shared by the Apps and Tracker screens
+// explorer.js - the folder parts of the Apps screen and Trash
 import { el, button, openLayer, closeTo } from "./ui.js";
 
 export const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });
@@ -29,13 +29,12 @@ export function viewSwitch(box, view, onChange) {
     button(view === value ? "on" : "", label, () => onChange(value), { "aria-pressed": String(view === value) })));
 }
 
-export function folderCard({ name, meta, detail, color, onOpen, onMenu, extra }) {
+export function folderCard({ name, meta, detail, color, onOpen, onMenu }) {
   const open = button("app-open", undefined, onOpen);
   open.append(
     el("span", { class: "folder-icon", "aria-hidden": "true" }),
     el("span", { class: "app-name", text: name }),
-    el("span", { class: "app-detail", text: [meta, detail].filter(Boolean).join(", ") }),
-    extra || "");
+    el("span", { class: "app-detail", text: [meta, detail].filter(Boolean).join(", ") }));
   return el("article", { class: "app folder", "data-color": color }, open,
     onMenu ? button("app-more", "⋮", onMenu, { "aria-label": "Options for folder " + name }) : null);
 }
